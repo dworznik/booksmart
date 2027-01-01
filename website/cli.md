@@ -24,7 +24,7 @@ The commands follow the life of a book through the pipeline:
 
 `booksmart knowledge show` prints a knowledge object and then its
 [Evidence](evidence.md), the book's own text it rests on. Each Evidence span is
-numbered, in book order:
+numbered, in book order. The book in this example is invented:
 
 ```console
 $ booksmart knowledge show <object-id>

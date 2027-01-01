@@ -34,11 +34,12 @@ Evidence. The text you see is read from the book, not from the model's answer.
 
 The search is strict:
 
-- Differences in whitespace, typographic quotes and dashes, letter case, and the
-  markdown markers for emphasis, code and headings are ignored.
-- Anything else has to match. A quote that is only close is refused.
-- A quote that matches in two places is refused too, because booksmart cannot
-  tell which one was meant.
+- Differences of form are ignored: whitespace, letter case, typographic
+  characters such as curly quotes, dashes and `…`, and the markdown markers for
+  emphasis, code and headings.
+- The words have to match. A quote that is only close is refused.
+- A quote that matches equally well in two places is refused too, because
+  booksmart cannot tell which one was meant.
 
 The section named on the `source` line is the one the first Evidence span falls
 in.
@@ -100,6 +101,9 @@ show` counts how many objects were kept, added and removed.
     A full `booksmart ingest <book-id>` parses the book first, and that removes
     the Evidence objects are matched on. Every object then gets a new id. If you
     hold on to ids, use `--scope extraction`.
+
+    That only helps a book that has Evidence already. The first extraction that
+    gives a book its Evidence has nothing to match, so it ends every id too.
 
 ## The decisions behind this
 

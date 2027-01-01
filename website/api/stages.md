@@ -38,8 +38,8 @@ prints them:
 | `knowledge_objects` | Objects stored: located and Unlocated together. |
 | `objects_located` | Objects with at least one Evidence span. |
 | `objects_unlocated` | Objects none of whose quotes was located. |
-| `quotes_not_found` | Quotes that are not in the chapter. |
-| `quotes_ambiguous` | Quotes that match in more than one place, and so are refused. |
+| `quotes_not_found` | Quotes that could not be found in the chapter. |
+| `quotes_ambiguous` | Quotes that match equally well in more than one place, and so are refused. |
 | `objects_kept` | Objects stored under the id of one the book already had. |
 | `objects_added` | Objects stored under a new id. |
 | `objects_removed` | Objects the book had before whose ids are gone. |
@@ -47,7 +47,7 @@ prints them:
 An object can have Evidence and still add to the two quote counts, when only some
 of its quotes were located. No share of Unlocated objects fails the Stage.
 
-Ids survive this Stage and not a parse. An object whose Evidence overlaps that of
+Ids can survive this Stage, but not one that follows a parse. An object whose Evidence overlaps that of
 an earlier object keeps its id and `created_at`, and everything else about it is
 rewritten. `run_parse` deletes the book's Evidence, so the extraction after it
 has nothing to match and gives every object a new id. Vectors are untouched until
