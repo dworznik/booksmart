@@ -12,9 +12,11 @@ from typing import Annotated, Optional
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
-from booksmart_core.models import Book, KnowledgeObject, Run
+from booksmart_core.evidence_state import EvidenceState
+from booksmart_core.models import Book, Run
 from booksmart_core.runner import SCOPE_STAGES, has_successful_run
 from booksmart_core.search import SearchMode
 
@@ -145,6 +147,10 @@ def books_list() -> None:
     for book in books:
         table.add_row(str(book.id), book.title, book.author, book.file_format)
     console.print(table)
+    missing = reads.missing_evidence(runtime)
+    for book in books:
+        if book.id in missing:
+            _print_notice(f"{book.title}: {_missing_evidence_notice(book.id, missing[book.id])}")
 
 
 @books_app.command("show")
@@ -354,7 +360,8 @@ def knowledge_list(
 ) -> None:
     """List a book's extracted knowledge objects."""
     runtime = Runtime.load()
-    objects = reads.list_knowledge(runtime, _parse_uuid(book), type)
+    book_id = _parse_uuid(book)
+    objects = reads.list_knowledge(runtime, book_id, type)
     if not objects:
         console.print("No knowledge objects for this book.")
         return
@@ -362,6 +369,9 @@ def knowledge_list(
     for obj in objects:
         table.add_row(str(obj.id), obj.type, obj.title, f"{obj.confidence:.2f}")
     console.print(table)
+    state = reads.missing_evidence(runtime, book_id).get(book_id)
+    if state is not None:
+        _print_notice(_missing_evidence_notice(book_id, state))
 
 
 @knowledge_app.command("show")
@@ -369,7 +379,8 @@ def knowledge_list(
 def knowledge_show(
     object_id: Annotated[str, typer.Argument(help="Knowledge object id.")],
 ) -> None:
-    """Show one knowledge object in full."""
+    """Show one knowledge object in full, with the book's own words it rests on
+    or the reason it has none."""
     runtime = Runtime.load()
     _print_knowledge_detail(reads.get_knowledge(runtime, _parse_uuid(object_id)))
 
@@ -492,7 +503,8 @@ def _snippet(text: str, width: int = 60) -> str:
     return flattened[: width - 1].rstrip() + "…"
 
 
-def _print_knowledge_detail(obj: KnowledgeObject) -> None:
+def _print_knowledge_detail(view: reads.KnowledgeView) -> None:
+    obj = view.object
     console.print(f"[bold]{obj.type}: {obj.title}[/bold]")
     console.print(obj.summary)
     console.print()
@@ -501,6 +513,45 @@ def _print_knowledge_detail(obj: KnowledgeObject) -> None:
         f"[dim]source: {obj.source_location} · confidence {obj.confidence:.2f} · "
         f"{obj.extraction_model}[/dim]"
     )
+    console.print()
+    if view.state is EvidenceState.UNLOCATED:
+        _print_notice(
+            "Unlocated: what the model quoted for this object could not be located in its "
+            "chapter, so there is no Evidence to check it against."
+        )
+    elif view.state is not EvidenceState.LOCATED:
+        _print_notice(_missing_evidence_notice(obj.book_id, view.state))
+    elif view.evidence is None:
+        _print_notice(
+            "This object has Evidence, but its text is unavailable: the book's parsed "
+            "markdown is missing from storage."
+        )
+    else:
+        for number, text in enumerate(view.evidence, start=1):
+            console.print(f"[bold]Evidence {number} of {len(view.evidence)}[/bold]")
+            # Past rich, which would wrap the book's words, expand their tabs and
+            # read their brackets as markup.
+            typer.echo(text)
+
+
+def _missing_evidence_notice(book_id: uuid.UUID, state: EvidenceState) -> str:
+    """Why a book's objects have no Evidence, and the command that gives it.
+
+    The command is a full ingest, though the extraction Scope costs less. A book
+    gets to be parsed again without being extracted when a full Run stops
+    part-way, and extraction alone would then read the new text by chapters that
+    may be the old ones, and leave the new ones without summaries."""
+    reason = (
+        "extracted before Evidence existed"
+        if state is EvidenceState.PREDATES_EVIDENCE
+        else "the book was parsed again since extraction"
+    )
+    return f"No Evidence: {reason}. Extract the book again to get it: `booksmart ingest {book_id}`"
+
+
+def _print_notice(text: str) -> None:
+    # Unwrapped, so that a command in it can be copied whole.
+    console.print(f"[dim]{escape(text)}[/dim]", soft_wrap=True, highlight=False)
 
 
 if __name__ == "__main__":

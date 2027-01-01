@@ -13,6 +13,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from booksmart_core.evidence_state import EvidenceState, evidence_state
 from booksmart_core.extraction import EXTRACTION_SYSTEM_PROMPT
 from booksmart_core.fakes import FakeLLMProvider
 from booksmart_core.llm import LLMProvider
@@ -550,3 +551,66 @@ class TestEvidenceGoesWithTheTextItPointsInto:
             )
 
         assert extracted.span_count() == 2
+
+
+class TestEvidenceState:
+    """Why an object has no Evidence, told from what is stored."""
+
+    @pytest.fixture()
+    def extracted(self, shelf: Shelf, stub_llm: StubLLMProvider) -> Shelf:
+        shelf.hold(MARKDOWN)
+        answer(
+            stub_llm,
+            [element("Pull", "The moon pulls"), element("Drift", "Continents wander freely.")],
+        )
+        shelf.extract(stub_llm)
+        return shelf
+
+    def states(self, shelf: Shelf) -> dict[str, EvidenceState]:
+        with shelf.session_factory() as session:
+            return {row.title: evidence_state(row) for row in session.scalars(select(KnowledgeObject))}
+
+    def test_an_extracted_object_is_located_or_unlocated(self, extracted: Shelf) -> None:
+        assert self.states(extracted) == {
+            "Pull": EvidenceState.LOCATED,
+            "Drift": EvidenceState.UNLOCATED,
+        }
+
+    def test_new_chapters_leave_the_book_parsed_again(self, extracted: Shelf) -> None:
+        extracted.structure()
+
+        # Drift stays Unlocated: its quote was looked for and not found, and a
+        # re-parse does not change that.
+        assert self.states(extracted) == {
+            "Pull": EvidenceState.PARSED_AGAIN,
+            "Drift": EvidenceState.UNLOCATED,
+        }
+
+    def test_a_parse_alone_is_enough_to_be_parsed_again(self, extracted: Shelf) -> None:
+        """The chapter link is still set here: the structure Stage has not run."""
+        with extracted.session_factory() as session:
+            run_parse(
+                session,
+                extracted.book_id,
+                router=StubRouter("# Other\n\nText.\n"),  # type: ignore[arg-type]
+                storage=extracted.storage,
+            )
+
+        assert self.states(extracted)["Pull"] is EvidenceState.PARSED_AGAIN
+
+    @pytest.mark.parametrize("version", ["1", "2"])
+    @pytest.mark.parametrize("parsed_again", [False, True])
+    def test_an_object_from_an_older_prompt_predates_evidence(
+        self, extracted: Shelf, version: str, parsed_again: bool
+    ) -> None:
+        with extracted.session_factory() as session:
+            for row in session.scalars(select(KnowledgeObject)):
+                row.extraction_prompt_version = version
+                row.unlocated = False
+                row.evidence = []
+            session.commit()
+        if parsed_again:
+            extracted.structure()
+
+        # Parsed again or not, it never had Evidence to lose.
+        assert set(self.states(extracted).values()) == {EvidenceState.PREDATES_EVIDENCE}

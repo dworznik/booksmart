@@ -12,8 +12,9 @@ from dataclasses import dataclass
 from typing import cast
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only, selectinload
 
+from booksmart_core.evidence_state import EvidenceState, evidence_state
 from booksmart_core.extraction import KNOWLEDGE_OBJECT_TYPES
 from booksmart_core.llm import build_embedding_provider
 from booksmart_core.models import Book, BookProfile, Chapter, KnowledgeObject, Run
@@ -49,6 +50,15 @@ class ChapterView:
     title: str
     kind: str
     sections: list[SectionView]
+
+
+@dataclass(frozen=True)
+class KnowledgeView:
+    object: KnowledgeObject
+    state: EvidenceState
+    # The book's own text, one entry per Evidence span in book order. None when
+    # there are spans and the parsed markdown they point into cannot be read.
+    evidence: list[str] | None
 
 
 def _require_book(session: Session, book_id: uuid.UUID) -> Book:
@@ -155,13 +165,59 @@ def list_knowledge(
     return objects
 
 
-def get_knowledge(runtime: Runtime, object_id: uuid.UUID) -> KnowledgeObject:
+def missing_evidence(
+    runtime: Runtime, book_id: uuid.UUID | None = None
+) -> dict[uuid.UUID, EvidenceState]:
+    """The books whose objects have no Evidence though extracting again would
+    give it to them, each with the reason. One book, or all of them.
+
+    An Unlocated object is not a reason: its quotes were looked for, and may be
+    missed again. A book has one reason at most, because an extraction replaces
+    its objects together."""
+    query = (
+        select(KnowledgeObject)
+        .where(~KnowledgeObject.evidence.any())
+        .options(
+            load_only(
+                KnowledgeObject.book_id,
+                KnowledgeObject.unlocated,
+                KnowledgeObject.extraction_prompt_version,
+            ),
+            selectinload(KnowledgeObject.evidence),
+        )
+    )
+    if book_id is not None:
+        query = query.where(KnowledgeObject.book_id == book_id)
+    with runtime.session_factory() as session:
+        states = ((obj.book_id, evidence_state(obj)) for obj in session.scalars(query))
+        return {book: state for book, state in states if state is not EvidenceState.UNLOCATED}
+
+
+def get_knowledge(runtime: Runtime, object_id: uuid.UUID) -> KnowledgeView:
+    """One knowledge object, with the book's text it rests on."""
     with runtime.session_factory() as session:
         obj = session.get(KnowledgeObject, object_id)
         if obj is None:
             raise KnowledgeNotFoundError(f"No knowledge object with id {object_id}")
-        session.expunge(obj)
-    return obj
+        view = KnowledgeView(
+            object=obj,
+            state=evidence_state(obj),
+            evidence=_evidence_texts(runtime, session.get_one(Book, obj.book_id), obj),
+        )
+        session.expunge_all()
+    return view
+
+
+def _evidence_texts(runtime: Runtime, book: Book, obj: KnowledgeObject) -> list[str] | None:
+    if not obj.evidence:
+        return []
+    if book.parsed_path is None:
+        return None
+    try:
+        markdown = runtime.storage.resolve(book.parsed_path).read_text(encoding="utf-8")
+    except OSError:
+        return None
+    return [markdown[span.start_char : span.end_char] for span in obj.evidence]
 
 
 def search_records(
