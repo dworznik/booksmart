@@ -179,7 +179,7 @@ def _chapter_bounds(
     return start, start + sum(len(line) for line in body) - line_break
 
 
-def iter_chapter_spans(
+def iter_chapter_bounds(
     chapters: Sequence[Chapter], markdown: str
 ) -> Iterator[tuple[Chapter, int, int]]:
     """Each chapter with where its text is: ``markdown[start:end]``, an unedited
@@ -197,7 +197,7 @@ def iter_chapter_bodies(
     chapters: Sequence[Chapter], markdown: str
 ) -> Iterator[tuple[Chapter, str]]:
     """Each chapter paired with its slice of the parsed markdown."""
-    for chapter, start, end in iter_chapter_spans(chapters, markdown):
+    for chapter, start, end in iter_chapter_bounds(chapters, markdown):
         yield chapter, markdown[start:end]
 
 

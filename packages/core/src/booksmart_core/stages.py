@@ -32,7 +32,7 @@ from booksmart_core.extraction import (
     build_extraction_prompt,
     describe_source,
     iter_chapter_bodies,
-    iter_chapter_spans,
+    iter_chapter_bounds,
     parse_extraction_response,
     resolve_source,
 )
@@ -347,7 +347,7 @@ def run_extraction(
     )
     if not chapters:
         builder.log("extraction: no chapters detected; nothing to extract")
-    for chapter, chapter_start, chapter_end in iter_chapter_spans(chapters, markdown):
+    for chapter, chapter_start, chapter_end in iter_chapter_bounds(chapters, markdown):
         body = markdown[chapter_start:chapter_end]
         (extracted_objects, dropped), response = _complete_and_parse(
             llm,
@@ -373,7 +373,7 @@ def run_extraction(
                 builder.log(
                     f"extraction: warning: chapter {chapter.position + 1} "
                     f"{extracted.title!r} returned {len(extracted.quotes)} quotes; "
-                    f"keeping the first {MAX_EVIDENCE_SPANS} found, in book order"
+                    f"keeping at most the {MAX_EVIDENCE_SPANS} that come first in the book"
                 )
             if not spans:
                 builder.log(

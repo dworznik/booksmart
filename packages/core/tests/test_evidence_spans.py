@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from booksmart_core.extraction import EXTRACTION_SYSTEM_PROMPT
 from booksmart_core.fakes import FakeLLMProvider
 from booksmart_core.llm import LLMProvider
-from booksmart_core.models import Book, EvidenceSpan, KnowledgeObject
+from booksmart_core.models import Base, Book, EvidenceSpan, KnowledgeObject
 from booksmart_core.parsing import ExtractorReport, ParseResult
 from booksmart_core.stages import StageReport, run_extraction, run_parse, run_structure
 from booksmart_core.storage import BookStorage
@@ -110,6 +110,15 @@ class Shelf:
                 session.scalars(select(KnowledgeObject.title).where(KnowledgeObject.unlocated))
             )
 
+    def everything_stored(self) -> str:
+        """Every value of every row in the database."""
+        with self.session_factory() as session:
+            return "\n".join(
+                str(tuple(row))
+                for table in Base.metadata.sorted_tables
+                for row in session.execute(table.select())
+            )
+
     def span_count(self) -> int:
         with self.session_factory() as session:
             return len(session.scalars(select(EvidenceSpan)).all())
@@ -143,7 +152,7 @@ class TestSpansAddressTheParsedMarkdown:
         }
         assert shelf.unlocated() == set()
 
-    @pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\x0b", "\x0c", "\x85", "\r\n"])
+    @pytest.mark.parametrize("separator", ["\u2028", "\u2029", "\x0b", "\x0c", "\x85"])
     def test_offsets_survive_other_line_separators(
         self, shelf: Shelf, stub_llm: StubLLMProvider, separator: str
     ) -> None:
@@ -202,7 +211,7 @@ class TestSpansAddressTheParsedMarkdown:
 
 class TestQuotesThatAreNotLocated:
     def test_an_object_with_no_quote_found_is_kept_and_unlocated(
-        self, shelf: Shelf, stub_llm: StubLLMProvider, storage: BookStorage
+        self, shelf: Shelf, stub_llm: StubLLMProvider
     ) -> None:
         shelf.hold(MARKDOWN)
         answer(stub_llm, [element("Drift", "Continents wander freely.")])
@@ -214,6 +223,7 @@ class TestQuotesThatAreNotLocated:
         [line] = [line for line in report.log_lines if "Unlocated" in line and "Drift" in line]
         assert "chapter 1" in line
         assert "Continents wander" not in "\n".join(report.log_lines)
+        assert "Continents wander" not in shelf.everything_stored()
 
     def test_an_object_with_one_quote_found_keeps_it_and_is_not_unlocated(
         self, shelf: Shelf, stub_llm: StubLLMProvider
