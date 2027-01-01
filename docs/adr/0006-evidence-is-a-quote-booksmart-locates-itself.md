@@ -47,11 +47,15 @@ keeps the spans that were found and is Unlocated only when none was.
 **Evidence is offsets, deleted with its chapter.** An Evidence span is a row of
 its own holding two character offsets into the parsed markdown and no text, as
 a Passage does (ADR 0005), so `Book.parsed_path` stays the one place a book's
-words live. The span belongs to a chapter and goes when the chapter goes. A
-re-parse is always followed by the structure Stage, which deletes the book's
-chapters, so a stale offset cannot survive to be read against a new file. The
-object itself survives a re-parse, as it does today, with no Evidence until the
-book is extracted again.
+words live. The span belongs to a chapter and goes when the chapter goes, and
+the structure Stage that follows every re-parse deletes the book's chapters.
+That alone does not keep a stale offset from being read. The parse Stage
+replaces the file and commits on its own, before structure runs, so a run that
+stops between the two would leave old offsets pointing into new text. The parse
+Stage therefore deletes the book's Evidence, and commits that, before it
+replaces the file. From then on a book has Evidence only for the file it was
+located in. The object itself survives a re-parse, as it does today, with no
+Evidence until the book is extracted again.
 
 ## Consequences
 
@@ -101,3 +105,10 @@ book is extracted again.
   gives: a second authoritative copy of the book.
 - **Deleting a book's objects on a re-parse** — rejected: simpler to explain,
   and it would empty a book's search results until the next extraction.
+- **Relying on the chapter cascade alone to remove Evidence** — rejected: it
+  holds only when the structure Stage commits, and Stages commit one at a time
+  (ADR 0002). Passages rely on it today and have that window; closing it for
+  them is a separate change.
+- **Stamping each span with a hash of the file and checking it on every read**
+  — rejected: every reader would have to remember the check, where a delete
+  needs remembering once.
