@@ -2,8 +2,8 @@
 
 A **Stage** is one step of ingestion and the unit of durability: it takes ids,
 loads what it needs itself, replaces its output wholesale and commits.
-`run_parse` and `run_structure` leave their output as it is when it would come
-out the same. A completed Stage is permanent, and a failed one never undoes the
+`run_parse` leaves its output as it is when it would come out the same, and so
+does `run_structure` for a book that has Evidence. A completed Stage is permanent, and a failed one never undoes the
 Stages before it, so a Runner can retry a single Stage without repeating the
 rest.
 

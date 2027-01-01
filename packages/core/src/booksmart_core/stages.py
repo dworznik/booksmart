@@ -4,8 +4,8 @@ Each ``run_<stage>(session, book_id, <providers>) -> StageReport`` is a unit of
 durability: it takes serializable inputs (ids, never ORM objects or document
 text), resolves its own data from the database and the book's parsed artifact,
 replaces its output wholesale, and commits its own transaction. Parse and
-structure leave output that would come out the same as it is, because Evidence
-points into it (ADR 0008). Stages are Run-blind — they never read or write a Run
+structure leave output that would come out the same as it is, structure only
+for a book that has Evidence, which points into it (ADR 0008). Stages are Run-blind — they never read or write a Run
 row; a Runner owns that (booksmart_core.runner) and every consumer brings its own.
 
 Stages do not wrap their failures. A missing book or parsed artifact raises
@@ -286,8 +286,8 @@ def run_structure(session: Session, book_id: uuid.UUID, *, storage: BookStorage)
 
     A tree that would come out the same is kept when the book has Evidence,
     which goes with the chapter row it points into (ADR 0008). Evidence is also
-    what says the text has not changed, because the parse Stage deletes it
-    otherwise. Without it the rows are replaced even if they look the same: the
+    what says the text has not changed since the book was extracted, because
+    the parse Stage deletes it otherwise. Without it the rows are replaced even if they look the same: the
     summaries and passages that hang off them may be of an older text."""
     builder = _ReportBuilder("structure")
     book = _load_book(session, book_id)

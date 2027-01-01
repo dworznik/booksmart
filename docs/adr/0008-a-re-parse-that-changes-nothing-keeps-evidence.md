@@ -7,7 +7,8 @@ the full Scope, so it parses first even when nothing about the book or the
 parser has changed. It then threw away offsets that were still right, and every
 object got a new id for no reason a reader could see.
 
-This amends both. **A re-parse ends the Evidence and the identities in a book
+This amends both, and with them what ADR 0002 and ADR 0005 say of the two
+Stages. **A re-parse ends the Evidence and the identities in a book
 when it changes the text or the chapter tree, and not otherwise.** The matching
 rule of ADR 0007 is untouched: it now has something to match after a full
 ingest too.
@@ -33,6 +34,17 @@ those until later Stages ran, and a run can stop before they do. The parse Stage
 has already recorded the answer: a book that still has Evidence has the text it
 was located in. A book with none has nothing for the rows to keep.
 
+That answer is about the text since the last extraction, and one sequence gets
+past it. A run changes the text and stops before structure; the `extraction`
+Scope is then run over the old chapter rows, which puts Evidence back; and the
+new text happens to have the same headings on the same lines. The next full
+ingest keeps those rows, and their chapter summaries are of the old text until
+its summaries Stage has run. They were already stale before that ingest began,
+the listing notices tell a reader in that state to run a full ingest and not the
+`extraction` Scope, and the Evidence itself is right throughout. Closing it
+would take a record of which text a tree was built from, which is more than
+this is worth.
+
 ## Consequences
 
 - The guarantee of ADR 0006 holds as it stands: a book has Evidence only for
@@ -43,6 +55,10 @@ was located in. A book with none has nothing for the rows to keep.
 - Replacing output wholesale is no longer the whole of why parse and structure
   are safe to re-run (ADR 0002). Each either replaces its output or finds that
   the replacement would be identical.
+- A book's passages survive such a re-parse with its chapters, where ADR 0005
+  has a re-parsed book hold none until its embeddings Stage runs again.
+- A book with no Evidence, one whose objects are all Unlocated for instance,
+  gets new chapter rows at every full ingest, as before. No id is lost by it.
 - A chapter or section row can now outlive a full ingest, with the summary and
   embedding stamps of the Run before. The Stages that own those columns
   therefore write them all, and clear them for a section that no longer has a

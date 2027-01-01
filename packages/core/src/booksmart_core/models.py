@@ -210,7 +210,8 @@ class Passage(Base):
     The row holds where the passage is, never what it says: the text is
     ``parsed_markdown[start_char:end_char]``, and ``Book.parsed_path`` stays the
     one place a book's words live. A passage goes with its chapter, which the
-    structure Stage deletes after a re-parse. Until that Stage has run, a
+    structure Stage deletes after a re-parse that changed the text or the
+    chapter tree. Until that Stage has run, a
     passage points into a file it was not cut from; Evidence spans close that
     window (see ``run_parse``) and passages do not."""
 

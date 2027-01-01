@@ -1,5 +1,9 @@
 # Stages are the unit of durability; orchestration lives in Runners
 
+> Amended by [ADR 0008](./0008-a-re-parse-that-changes-nothing-keeps-evidence.md):
+> the parse and structure Stages leave their output as it is when replacing it
+> would change nothing.
+
 Core exposes the ingestion pipeline as plain synchronous Stage functions that
 commit their own transaction, take serializable inputs (ids, not ORM objects
 or document text), and return a typed report. Nothing in core claims work,

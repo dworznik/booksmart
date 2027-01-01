@@ -11,8 +11,9 @@ detected structure, LLM-extracted knowledge objects, summaries, and embeddings.
 One unit of the ingestion pipeline (parse, structure, profile, extraction,
 summaries, embeddings). The unit of durability and retry: a completed Stage
 is permanent, and a failed Stage never undoes earlier Stages. Every Stage
-replaces its own output wholesale, or leaves it alone where it would come out
-the same (ADR 0008), so re-running one is safe.
+replaces its own output wholesale, so re-running one is safe. Parse and
+structure leave theirs alone when it would come out the same and Evidence
+points into it (ADR 0008).
 _Avoid_: step, phase, task
 
 **Scope**:
