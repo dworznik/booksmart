@@ -36,7 +36,7 @@ from booksmart_core.extraction import (
     parse_extraction_response,
     resolve_source,
 )
-from booksmart_core.identity import StoredObject, match_objects
+from booksmart_core.identity import StoredObject, Stretch, match_objects
 from booksmart_core.llm import (
     EmbeddingProvider,
     EmbeddingResponse,
@@ -327,7 +327,7 @@ def _stored_objects(session: Session, book: Book) -> dict[uuid.UUID, list[Stored
 
     Read as columns: the rows are about to be deleted, and some of their ids
     used again."""
-    evidence: dict[tuple[uuid.UUID, uuid.UUID, datetime], list[LocatedSpan]] = {}
+    evidence: dict[tuple[uuid.UUID, uuid.UUID, datetime], list[Stretch]] = {}
     for chapter_id, object_id, created_at, start_char, end_char in session.execute(
         select(
             EvidenceSpan.chapter_id,
@@ -339,9 +339,7 @@ def _stored_objects(session: Session, book: Book) -> dict[uuid.UUID, list[Stored
         .join(KnowledgeObject, EvidenceSpan.knowledge_object_id == KnowledgeObject.id)
         .where(KnowledgeObject.book_id == book.id)
     ):
-        evidence.setdefault((chapter_id, object_id, created_at), []).append(
-            LocatedSpan(start_char, end_char)
-        )
+        evidence.setdefault((chapter_id, object_id, created_at), []).append((start_char, end_char))
     stored: dict[uuid.UUID, list[StoredObject]] = {}
     for (chapter_id, object_id, created_at), spans in evidence.items():
         stored.setdefault(chapter_id, []).append(
@@ -363,8 +361,8 @@ def run_extraction(
     words the book never said.
 
     An object whose Evidence overlaps that of one the book already had is that
-    object, and is stored under its id with everything else about it new (ADR
-    0007). Every other object gets an id of its own."""
+    object: it is stored under that id and creation time, with everything else
+    new (ADR 0007). Every other object gets an id of its own."""
     builder = _ReportBuilder("extraction")
     book = _load_book(session, book_id)
     markdown = _read_parsed_markdown(book, storage)
@@ -456,7 +454,7 @@ def run_extraction(
             )
         matches = match_objects(
             stored.get(chapter.id, []),
-            [[LocatedSpan(s.start_char, s.end_char) for s in obj.evidence] for obj in objects],
+            [[(s.start_char, s.end_char) for s in obj.evidence] for obj in objects],
         )
         for obj, match in zip(objects, matches, strict=True):
             if match is not None:

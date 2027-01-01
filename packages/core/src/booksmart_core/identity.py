@@ -10,7 +10,9 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
-from booksmart_core.evidence import LocatedSpan
+# Where an Evidence span starts and ends in the whole parsed markdown. Not a
+# LocatedSpan, whose offsets are into one chapter.
+Stretch = tuple[int, int]
 
 
 @dataclass(frozen=True)
@@ -19,11 +21,11 @@ class StoredObject:
 
     id: uuid.UUID
     created_at: datetime
-    evidence: tuple[LocatedSpan, ...]
+    evidence: tuple[Stretch, ...]
 
 
 def match_objects(
-    old: Sequence[StoredObject], new: Sequence[Sequence[LocatedSpan]]
+    old: Sequence[StoredObject], new: Sequence[Sequence[Stretch]]
 ) -> list[StoredObject | None]:
     """For the Evidence of each new object, the old object it is, or None.
 
@@ -50,11 +52,11 @@ def match_objects(
     return matches
 
 
-def _stretches(evidence: Iterable[LocatedSpan]) -> list[tuple[int, int]]:
+def _stretches(evidence: Iterable[Stretch]) -> list[Stretch]:
     """The characters an object rests on, in book order, each counted once: its
     spans may overlap one another."""
-    merged: list[tuple[int, int]] = []
-    for start, end in sorted((span.start_char, span.end_char) for span in evidence):
+    merged: list[Stretch] = []
+    for start, end in sorted(evidence):
         if merged and start <= merged[-1][1]:
             merged[-1] = (merged[-1][0], max(merged[-1][1], end))
         else:
@@ -62,7 +64,7 @@ def _stretches(evidence: Iterable[LocatedSpan]) -> list[tuple[int, int]]:
     return merged
 
 
-def _overlap(a: list[tuple[int, int]], b: list[tuple[int, int]]) -> int:
+def _overlap(a: list[Stretch], b: list[Stretch]) -> int:
     """How many characters two objects share."""
     return sum(
         max(0, min(a_end, b_end) - max(a_start, b_start))
