@@ -31,7 +31,7 @@ def evidence_state(obj: KnowledgeObject) -> EvidenceState:
 
     The last case is what remains, and not a test of the chapter link. The parse
     Stage deletes the spans and only the structure Stage after it clears the
-    link, so a run that stopped between the two leaves the link set."""
+    link, so a Run that stopped between the two leaves the link set."""
     if obj.evidence:
         return EvidenceState.LOCATED
     if obj.unlocated:

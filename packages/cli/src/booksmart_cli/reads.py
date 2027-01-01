@@ -165,7 +165,7 @@ def list_knowledge(
     return objects
 
 
-def lost_evidence(
+def missing_evidence(
     runtime: Runtime, book_id: uuid.UUID | None = None
 ) -> dict[uuid.UUID, EvidenceState]:
     """The books whose objects have no Evidence though extracting again would

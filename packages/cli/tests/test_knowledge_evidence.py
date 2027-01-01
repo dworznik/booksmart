@@ -154,7 +154,7 @@ def test_show_says_an_object_predates_evidence(library: Library) -> None:
     shown = library.prose("knowledge", "show", library.object_id(book_id))
 
     assert PREDATES in shown
-    assert f"booksmart ingest {book_id} --scope extraction" in shown
+    assert f"`booksmart ingest {book_id}`" in shown
     assert "Unlocated" not in shown
 
 
@@ -165,7 +165,7 @@ def test_show_says_the_book_was_parsed_again(library: Library) -> None:
     shown = library.prose("knowledge", "show", library.object_id(book_id))
 
     assert PARSED_AGAIN in shown
-    assert f"booksmart ingest {book_id}" in shown
+    assert f"`booksmart ingest {book_id}`" in shown
     assert "Unlocated" not in shown
 
 

@@ -147,10 +147,10 @@ def books_list() -> None:
     for book in books:
         table.add_row(str(book.id), book.title, book.author, book.file_format)
     console.print(table)
-    lost = reads.lost_evidence(runtime)
+    missing = reads.missing_evidence(runtime)
     for book in books:
-        if book.id in lost:
-            _print_notice(f"{book.title}: {_lost_evidence_notice(book.id, lost[book.id])}")
+        if book.id in missing:
+            _print_notice(f"{book.title}: {_missing_evidence_notice(book.id, missing[book.id])}")
 
 
 @books_app.command("show")
@@ -369,9 +369,9 @@ def knowledge_list(
     for obj in objects:
         table.add_row(str(obj.id), obj.type, obj.title, f"{obj.confidence:.2f}")
     console.print(table)
-    state = reads.lost_evidence(runtime, book_id).get(book_id)
+    state = reads.missing_evidence(runtime, book_id).get(book_id)
     if state is not None:
-        _print_notice(_lost_evidence_notice(book_id, state))
+        _print_notice(_missing_evidence_notice(book_id, state))
 
 
 @knowledge_app.command("show")
@@ -516,11 +516,11 @@ def _print_knowledge_detail(view: reads.KnowledgeView) -> None:
     console.print()
     if view.state is EvidenceState.UNLOCATED:
         _print_notice(
-            "Unlocated: the text the model quoted for this object was not found in its "
+            "Unlocated: what the model quoted for this object could not be located in its "
             "chapter, so there is no Evidence to check it against."
         )
     elif view.state is not EvidenceState.LOCATED:
-        _print_notice(_lost_evidence_notice(obj.book_id, view.state))
+        _print_notice(_missing_evidence_notice(obj.book_id, view.state))
     elif view.evidence is None:
         _print_notice(
             "This object has Evidence, but its text is unavailable: the book's parsed "
@@ -534,19 +534,19 @@ def _print_knowledge_detail(view: reads.KnowledgeView) -> None:
             typer.echo(text)
 
 
-def _lost_evidence_notice(book_id: uuid.UUID, state: EvidenceState) -> str:
+def _missing_evidence_notice(book_id: uuid.UUID, state: EvidenceState) -> str:
     """Why a book's objects have no Evidence, and the command that gives it.
 
-    A book parsed again is sent through the whole pipeline. Only a full Run that
-    stopped part-way leaves one like that, and it may have stopped before the
-    chapters were rebuilt, which extraction alone would then read wrongly."""
-    if state is EvidenceState.PREDATES_EVIDENCE:
-        reason = "extracted before Evidence existed"
-        command = f"booksmart ingest {book_id} --scope extraction"
-    else:
-        reason = "the book was parsed again since extraction"
-        command = f"booksmart ingest {book_id}"
-    return f"No Evidence: {reason}. Extract the book again to get it: `{command}`"
+    The command is a full ingest, though the extraction Scope costs less. A book
+    gets to be parsed again without being extracted when a full Run stops
+    part-way, and extraction alone would then read the new text by chapters that
+    may be the old ones, and leave the new ones without summaries."""
+    reason = (
+        "extracted before Evidence existed"
+        if state is EvidenceState.PREDATES_EVIDENCE
+        else "the book was parsed again since extraction"
+    )
+    return f"No Evidence: {reason}. Extract the book again to get it: `booksmart ingest {book_id}`"
 
 
 def _print_notice(text: str) -> None:
