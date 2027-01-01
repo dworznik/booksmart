@@ -16,7 +16,8 @@ The Stages run in a fixed order, each reading what the one before it wrote:
 1. `run_parse`: the stored original becomes Markdown.
 2. `run_structure`: the Markdown becomes a chapter and section tree.
 3. `run_profile`: an LLM characterises the book.
-4. `run_extraction`: an LLM pulls knowledge objects out of each chapter.
+4. `run_extraction`: an LLM pulls knowledge objects out of each chapter, and the
+   Stage locates the [Evidence](../evidence.md) each one rests on.
 5. `run_summaries`: an LLM summarises each chapter.
 6. `run_embeddings`: summaries and knowledge objects are embedded into the
    [`VectorStore`](vectors.md).
@@ -26,5 +27,33 @@ arguments rather than built inside a Stage, so a consumer chooses them and a
 test can substitute fakes. See
 [ADR 0002](https://github.com/dworznik/booksmart/blob/main/docs/adr/0002-stages-are-the-unit-of-durability.md)
 for the reasoning.
+
+## What the extraction Stage reports
+
+`run_extraction` returns these in `StageReport.counts`, and `booksmart runs show`
+prints them:
+
+| Count | Counts |
+| --- | --- |
+| `knowledge_objects` | Objects stored: located and Unlocated together. |
+| `objects_located` | Objects with at least one Evidence span. |
+| `objects_unlocated` | Objects none of whose quotes was located. |
+| `quotes_not_found` | Quotes that are not in the chapter. |
+| `quotes_ambiguous` | Quotes that match in more than one place, and so are refused. |
+| `objects_kept` | Objects stored under the id of one the book already had. |
+| `objects_added` | Objects stored under a new id. |
+| `objects_removed` | Objects the book had before whose ids are gone. |
+
+An object can have Evidence and still add to the two quote counts, when only some
+of its quotes were located. No share of Unlocated objects fails the Stage.
+
+Ids survive this Stage and not a parse. An object whose Evidence overlaps that of
+an earlier object keeps its id and `created_at`, and everything else about it is
+rewritten. `run_parse` deletes the book's Evidence, so the extraction after it
+has nothing to match and gives every object a new id. Vectors are untouched until
+`run_embeddings` runs, so until then a search can return a kept object by its old
+text. See
+[ADR 0006](https://github.com/dworznik/booksmart/blob/main/docs/adr/0006-evidence-is-a-quote-booksmart-locates-itself.md)
+and [ADR 0007](https://github.com/dworznik/booksmart/blob/main/docs/adr/0007-a-knowledge-object-is-the-same-one-while-its-evidence-overlaps.md).
 
 ::: booksmart_core.stages

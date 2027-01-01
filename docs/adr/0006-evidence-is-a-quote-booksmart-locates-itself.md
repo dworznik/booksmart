@@ -6,11 +6,10 @@ never to guess, and a confidence it reported about itself. Nothing checked any
 of it, so an object could not be traced to the sentence it rests on, and a
 reader had no way to tell an idea the book states from one the model supplied.
 
-Extraction will ask the model for the book's own words with every object, and
-booksmart will find those words in the chapter itself. What it finds is the
+Extraction asks the model for the book's own words with every object, and
+booksmart finds those words in the chapter itself. What it finds is the
 object's Evidence: one to three Evidence spans, each a contiguous stretch of
-the parsed markdown. This is decided and not yet built; nothing below is in the
-code until the change that cites this ADR lands.
+the parsed markdown.
 
 Four choices here are not the obvious ones.
 
