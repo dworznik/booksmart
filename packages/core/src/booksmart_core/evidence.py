@@ -11,6 +11,7 @@ located objects mean the same thing only under the same rule.
 """
 
 import re
+import string
 import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -31,16 +32,18 @@ _TYPOGRAPHY = str.maketrans(
     }
 )
 
-# Emphasis, code and escape characters go wherever they stand. A `#` is a marker
-# only where it opens a heading; anywhere else it is a word's own character, and
-# dropping it would find "C" in a sentence about "C#".
-_MARKER = re.compile(r"[\\*_`]|^ {0,3}#{1,6}(?=\s)", re.MULTILINE)
+# The markers that are dropped: emphasis, code spans, escapes and headings. List
+# bullets, block quotes and links are not: a quote that leaves those out is
+# refused, which costs a pointer and never makes a wrong one.
+_MARKER_RUN = re.compile(r"[\\*_`]+")
+_HEADING_MARKER = re.compile(r"(?<!\S)#{1,6}(?=\s)")
+_ESCAPABLE = frozenset(string.punctuation)
 
 
 @dataclass(frozen=True)
 class LocatedSpan:
-    """Where a quote was found: offsets into the text as it was given, in code
-    points and end-exclusive, as a Passage's are."""
+    """Where a quote was found: an Evidence span, still addressed in the text it
+    was searched in. Code points, end-exclusive, as a Passage's offsets are."""
 
     start_char: int
     end_char: int
@@ -90,10 +93,11 @@ def locate_quote(text: str, quote: str) -> LocatedSpan | Refusal:
     Occurring twice at that tier is a refusal and not a reason to try the next:
     a later tier folds more away, so it can only find more places.
     """
-    if not quote.strip():
-        return Refusal.NOT_FOUND
+    # Padding is not part of what was quoted, and left on it would pick one of
+    # two occurrences by the space that happens to follow.
+    quote = quote.strip()
     for tier in _Tier:
-        places = _places(_fold(text, tier), _fold(quote, tier).text, tier)
+        places = _places(_fold(text, tier), _fold(quote, tier).text.strip(" "))
         if len(places) > 1:
             return Refusal.AMBIGUOUS
         if places:
@@ -101,10 +105,8 @@ def locate_quote(text: str, quote: str) -> LocatedSpan | Refusal:
     return Refusal.NOT_FOUND
 
 
-def _places(folded: _Folded, needle: str, tier: _Tier) -> list[LocatedSpan]:
+def _places(folded: _Folded, needle: str) -> list[LocatedSpan]:
     """Every place ``needle`` occurs, overlapping ones included."""
-    if tier is not _Tier.EXACT:
-        needle = needle.strip(" ")
     if not needle:
         return []
     places = []
@@ -118,11 +120,7 @@ def _places(folded: _Folded, needle: str, tier: _Tier) -> list[LocatedSpan]:
 
 
 def _fold(text: str, tier: _Tier) -> _Folded:
-    if tier is _Tier.EXACT:
-        return _Folded(text, list(range(len(text))), list(range(1, len(text) + 1)))
-    dropped: set[int] = set()
-    if tier >= _Tier.MARKERS:
-        dropped.update(*(range(*marker.span()) for marker in _MARKER.finditer(text)))
+    dropped = _marker_offsets(text) if tier >= _Tier.MARKERS else frozenset()
     chars: list[str] = []
     starts: list[int] = []
     ends: list[int] = []
@@ -137,7 +135,7 @@ def _fold(text: str, tier: _Tier) -> _Folded:
         if tier >= _Tier.CASE:
             unit = unit.casefold()
         for char in unit:
-            if char.isspace():
+            if tier >= _Tier.WHITESPACE and char.isspace():
                 if chars and chars[-1] == " ":
                     continue
                 char = " "
@@ -155,3 +153,26 @@ def _units(text: str) -> Iterator[tuple[int, int]]:
         if index == len(text) or not unicodedata.combining(text[index]):
             yield start, index
             start = index
+
+
+def _marker_offsets(text: str) -> frozenset[int]:
+    """Where the markdown markers in ``text`` are.
+
+    The same characters are also operators and parts of names, and dropping one
+    of those changes what the text says: "2**8" is not "28". So a `*` or `_` is
+    kept between two letters or digits, and where it stands alone; a backslash is
+    kept unless it escapes something.
+    """
+    offsets = {i for match in _HEADING_MARKER.finditer(text) for i in range(*match.span())}
+    for match in _MARKER_RUN.finditer(text):
+        start, end = match.span()
+        before, after = text[start - 1 : start], text[end : end + 1]
+        inside_a_word = before.isalnum() and after.isalnum()
+        alone = not before.strip() and not after.strip()
+        for index in range(start, end):
+            if text[index] in "*_" and (inside_a_word or alone):
+                continue
+            if text[index] == "\\" and text[index + 1 : index + 2] not in _ESCAPABLE:
+                continue
+            offsets.add(index)
+    return frozenset(offsets)

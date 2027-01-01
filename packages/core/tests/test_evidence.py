@@ -39,6 +39,10 @@ class TestRefusals:
         for quote in ("", " ", " \n\t"):
             assert locate_quote("Caches lie.", quote) is Refusal.NOT_FOUND
 
+    def test_padding_does_not_choose_between_two_places(self) -> None:
+        text = "Measure first. Then cut. Measure first."
+        assert locate_quote(text, "Measure first. ") is Refusal.AMBIGUOUS
+
 
 class TestWhitespace:
     def test_line_breaks_and_runs_of_space_are_folded(self) -> None:
@@ -84,6 +88,7 @@ class TestTypography:
         that trails off, and a letter is not its accented form."""
         assert locate_quote("It will wait\u2026 Then retry.", "It will wait.") is Refusal.NOT_FOUND
         assert locate_quote("The caf\u00e9 rule.", "The cafe") is Refusal.NOT_FOUND
+        assert locate_quote("The cafe\u0301 rule.", "The cafe") is Refusal.NOT_FOUND
 
 
 class TestMarkdownMarkers:
@@ -110,6 +115,22 @@ class TestMarkdownMarkers:
 
     def test_a_quote_of_markers_alone_is_refused(self) -> None:
         assert locate_quote("Caches lie.", "***") is Refusal.NOT_FOUND
+
+
+    def test_an_operator_is_not_a_marker(self) -> None:
+        """Between two words, or standing alone, these characters are what the
+        text says. Dropping them would find a quote that says something else."""
+        for text, quote in (
+            ("It is 2**8 bytes.", "It is 28 bytes."),
+            ("Compute a * b now.", "Compute a b now."),
+            ("Set foo_bar now.", "Set foobar now."),
+            (r"Open C:\new now.", "Open C:new now."),
+        ):
+            assert locate_quote(text, quote) is Refusal.NOT_FOUND
+
+    def test_a_heading_marker_is_dropped_when_the_quote_lost_its_line_breaks(self) -> None:
+        text = "Then cut.\n\n## **Caches**\n\nThey lie."
+        assert located_text(text, "Then cut. ## Caches They lie.") == text
 
 
 class TestCase:
