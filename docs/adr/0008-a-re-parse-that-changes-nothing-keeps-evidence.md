@@ -39,7 +39,9 @@ past it. A run changes the text and stops before structure; the `extraction`
 Scope is then run over the old chapter rows, which puts Evidence back; and the
 new text happens to have the same headings on the same lines. The next full
 ingest keeps those rows, and their chapter summaries are of the old text until
-its summaries Stage has run. They were already stale before that ingest began,
+its summaries Stage has run. So are their passages, if the embeddings Stage of
+that `extraction` Scope failed, until one succeeds. Both were already stale
+before that ingest began,
 the listing notices tell a reader in that state to run a full ingest and not the
 `extraction` Scope, and the Evidence itself is right throughout. Closing it
 would take a record of which text a tree was built from, which is more than

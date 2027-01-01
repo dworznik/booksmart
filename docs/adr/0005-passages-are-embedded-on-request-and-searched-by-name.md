@@ -1,8 +1,8 @@
 # Passages are embedded on request and searched by name
 
 > Amended by [ADR 0008](./0008-a-re-parse-that-changes-nothing-keeps-evidence.md):
-> the structure Stage keeps a book's chapters, and so its passages, after a
-> re-parse that changes neither the text nor the chapter tree.
+> the structure Stage keeps the chapters of a book that has Evidence, and so its
+> passages, after a re-parse that changes neither the text nor the chapter tree.
 
 The index held only what a model wrote about a book — chapter and section
 summaries, and knowledge objects. Search could find the chapter that discusses
