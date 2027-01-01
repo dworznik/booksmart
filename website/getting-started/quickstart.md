@@ -196,6 +196,8 @@ $ booksmart structure <book-id>
 - `booksmart knowledge list <book-id>` — the knowledge extracted from it. This
   is aimed at books that teach something; a novel like this one may yield none,
   and says so.
+- `booksmart knowledge show <object-id>` — one piece of that knowledge in full,
+  with the book's own words it rests on.
 - `booksmart runs list <book-id>`, then `booksmart runs show <run-id>` — the
   Run history, with the models used and the tokens each Run spent.
 - `booksmart books list` — every book you have added.
