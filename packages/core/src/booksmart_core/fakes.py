@@ -56,9 +56,6 @@ FAKE_KNOWLEDGE_OBJECTS = [
         "content": "Fake providers return the same output for every call.",
         "summary": "Deterministic canned responses.",
         "confidence": 1.0,
-        "section_index": None,
-        "page": None,
-        "paragraph": None,
         "quotes": ["Fake providers return the same output for every call."],
     }
 ]

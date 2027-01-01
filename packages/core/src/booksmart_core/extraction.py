@@ -15,6 +15,7 @@ from typing import Literal, get_args
 from booksmart_core.errors import ProviderResponseError
 from booksmart_core.llm import strip_fences
 from booksmart_core.models import Book, Chapter, Section
+from booksmart_core.passages import chapter_segments
 
 EXTRACTION_PROMPT_VERSION = "3"
 
@@ -39,10 +40,6 @@ EXTRACTION_SYSTEM_PROMPT = (
     '"type" (one of: ' + ", ".join(sorted(KNOWLEDGE_OBJECT_TYPES)) + "), "
     '"title" (a short name), "content" (the full idea in the book\'s own terms), '
     '"summary" (one sentence), "confidence" (number from 0.0 to 1.0), '
-    '"section_index" (0-based index into the numbered section list, or null when '
-    "the idea is not tied to one section), "
-    '"page" (integer, only when the text carries an explicit page marker, else null), '
-    '"paragraph" (integer, only when the paragraph is unambiguous, else null). '
     '"quotes" (array of one to three strings: the book\'s own words that the idea '
     "rests on, copied verbatim from the chapter text). "
     "Each quote must be one unbroken stretch of the chapter, usually a sentence "
@@ -50,11 +47,10 @@ EXTRACTION_SYSTEM_PROMPT = (
     "never shorten a quote with an ellipsis. Where the support sits in separate places, return a "
     "separate quote for each. An idea you cannot quote support for is not one to "
     "return. "
-    "Never guess page or paragraph numbers. Extract only ideas the chapter "
-    "actually asserts; return [] for a chapter with none. Use only the listed "
-    "types, exactly as written - never invent new type names, even when the "
-    "book uses its own vocabulary. Classify warning signs (what some books "
-    'call "red flags") as Smell.'
+    "Extract only ideas the chapter actually asserts; return [] for a chapter "
+    "with none. Use only the listed types, exactly as written - never invent "
+    "new type names, even when the book uses its own vocabulary. Classify "
+    'warning signs (what some books call "red flags") as Smell.'
 )
 
 # Named because the fake provider reads a chapter back out of its prompt.
@@ -77,9 +73,6 @@ class ExtractedObject:
     content: str
     summary: str
     confidence: float
-    section_index: int | None
-    page: int | None
-    paragraph: int | None
     # What the model says the book says: one or more, in the order returned, and
     # nobody has looked for them in the book yet (ADR 0006).
     quotes: tuple[str, ...]
@@ -93,15 +86,6 @@ def _quotes(item: dict[str, object], position: int) -> tuple[str, ...]:
     if not quotes:
         raise ExtractionError(f"element {position} has no text in 'quotes'")
     return quotes
-
-
-def _optional_int(item: dict[str, object], field: str, position: int) -> int | None:
-    value = item.get(field)
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise ExtractionError(f"element {position}: {field!r} must be an integer or null")
-    return value
 
 
 def _parse_element(item: object, position: int) -> ExtractedObject:
@@ -121,9 +105,6 @@ def _parse_element(item: object, position: int) -> ExtractedObject:
         content=str(item["content"]),
         summary=str(item["summary"]),
         confidence=float(confidence),
-        section_index=_optional_int(item, "section_index", position),
-        page=_optional_int(item, "page", position),
-        paragraph=_optional_int(item, "paragraph", position),
         quotes=_quotes(item, position),
     )
 
@@ -201,13 +182,14 @@ def iter_chapter_bodies(
         yield chapter, markdown[start:end]
 
 
-def resolve_source(chapter: Chapter, section_index: int | None) -> tuple[Section | None, str]:
-    """The section the LLM pointed at (None when absent or out of range) and the
-    human-readable source location string."""
-    section = None
-    if section_index is not None and 0 <= section_index < len(chapter.sections):
-        section = chapter.sections[section_index]
-    return section, describe_source(chapter, section)
+def section_at(chapter: Chapter, body: str, offset: int) -> Section | None:
+    """The section the character at ``offset`` in the chapter's text falls in, or
+    None between the chapter's heading and its first section."""
+    start = chapter.source_line - 1 if chapter.source_line is not None else 0
+    after = start + len(body[: offset + 1].splitlines())
+    # Cut just past the character's own line, so the last segment is the one it is in.
+    *_, (section, _, _) = chapter_segments(chapter, start, after)
+    return section
 
 
 def describe_source(chapter: Chapter, section: Section | None) -> str:
@@ -221,9 +203,9 @@ def describe_source(chapter: Chapter, section: Section | None) -> str:
 
 def build_chapter_prompt(book: Book, chapter: Chapter, body: str, instruction: str) -> str:
     """Shared prompt scaffold for per-chapter stages: book/chapter header, the
-    numbered section list (indexes matter - both extraction's section_index and
-    the summary stage's section alignment refer to it), the chapter text, and
-    the stage's closing instruction."""
+    numbered section list (indexes matter - the summary stage's section
+    alignment refers to them), the chapter text, and the stage's closing
+    instruction."""
     lines = [
         f"Book: {book.title} by {book.author}",
         f"Chapter {chapter.position + 1}: {chapter.title}",
