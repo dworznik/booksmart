@@ -1,5 +1,9 @@
 # Evidence is a quote booksmart locates itself
 
+> Amended by [ADR 0008](./0008-a-re-parse-that-changes-nothing-keeps-evidence.md):
+> the parse Stage leaves a book's Evidence alone when the text it produces is the
+> text the book already has.
+
 A knowledge object recorded where it came from only as far as the model said:
 a section index the model chose, an optional page and paragraph it was told
 never to guess, and a confidence it reported about itself. Nothing checked any

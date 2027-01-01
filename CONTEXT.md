@@ -11,7 +11,9 @@ detected structure, LLM-extracted knowledge objects, summaries, and embeddings.
 One unit of the ingestion pipeline (parse, structure, profile, extraction,
 summaries, embeddings). The unit of durability and retry: a completed Stage
 is permanent, and a failed Stage never undoes earlier Stages. Every Stage
-replaces its own output wholesale, so re-running one is safe.
+replaces its own output wholesale, so re-running one is safe. Parse and
+structure leave theirs alone when it would come out the same and Evidence
+points into it (ADR 0008).
 _Avoid_: step, phase, task
 
 **Scope**:
@@ -116,7 +118,7 @@ different record), excerpt, snippet
 Said of a knowledge object none of whose quotes could be found in its chapter.
 It is kept with its content and has no Evidence. Not said of an object that has
 no Evidence for another reason: one extracted before Evidence existed, or one
-whose book was parsed again since.
+whose book was parsed again since, into other text or other chapters.
 _Avoid_: declined (a Decline is an Extractor's), dropped, unsupported,
 ungrounded, unverified
 

@@ -3,9 +3,10 @@
 Each ``run_<stage>(session, book_id, <providers>) -> StageReport`` is a unit of
 durability: it takes serializable inputs (ids, never ORM objects or document
 text), resolves its own data from the database and the book's parsed artifact,
-replaces its output wholesale, and commits its own transaction. Stages are
-Run-blind — they never read or write a Run row; a Runner owns that (booksmart_core.runner)
-and every consumer brings its own.
+replaces its output wholesale, and commits its own transaction. Parse and
+structure leave output that would come out the same as it is, structure only
+for a book that has Evidence, which points into it (ADR 0008). Stages are Run-blind — they never read or write a Run
+row; a Runner owns that (booksmart_core.runner) and every consumer brings its own.
 
 Stages do not wrap their failures. A missing book or parsed artifact raises
 StagePreconditionError (non-retriable); a bad model response surfaces as a
@@ -20,7 +21,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Literal, TypeVar
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, exists, func, select
 from sqlalchemy.orm import Session
 
 from booksmart_core.errors import StagePreconditionError
@@ -57,7 +58,7 @@ from booksmart_core.parsing import ExtractorRouter
 from booksmart_core.passages import cut_passages
 from booksmart_core.profile import PROFILE_PROMPT_VERSION, PROFILE_SYSTEM_PROMPT, build_profile_prompt
 from booksmart_core.storage import BookStorage
-from booksmart_core.structure import detect_structure
+from booksmart_core.structure import DetectedChapter, detect_structure
 from booksmart_core.summaries import (
     SUMMARY_PROMPT_VERSION,
     SUMMARY_SYSTEM_PROMPT,
@@ -230,52 +231,91 @@ def run_parse(
     The book's Evidence spans are offsets into the file this replaces, so they
     are deleted, and that is committed, before the file is touched. The chapter
     cascade would only reach them once the structure Stage has run, and a run
-    can stop before it. The knowledge objects stay."""
+    can stop before it. The knowledge objects stay.
+
+    When the file already holds exactly the text this parse produced, there is
+    nothing to replace: the file and the spans are both left alone (ADR 0008)."""
     builder = _ReportBuilder("parse")
     book = _load_book(session, book_id)
     result = router.extract(storage.resolve(book.storage_path), book.file_format, builder.log)
-    session.execute(
-        delete(EvidenceSpan).where(
-            EvidenceSpan.knowledge_object_id.in_(
-                select(KnowledgeObject.id).where(KnowledgeObject.book_id == book.id)
+    if book.parsed_path is not None and storage.holds_parsed(book.parsed_path, result.markdown):
+        builder.log("parse: the text is unchanged; keeping the parsed file and its Evidence")
+    else:
+        session.execute(
+            delete(EvidenceSpan).where(
+                EvidenceSpan.knowledge_object_id.in_(
+                    select(KnowledgeObject.id).where(KnowledgeObject.book_id == book.id)
+                )
             )
         )
-    )
-    session.commit()
-    parsed_path = storage.save_parsed(book.id, result.markdown)
-    book.parsed_path = str(parsed_path)
+        session.commit()
+        book.parsed_path = str(storage.save_parsed(book.id, result.markdown))
     book.parser_used = result.route
     builder.counts["characters"] = len(result.markdown)
     session.commit()
     return builder.finish()
 
 
+def _has_evidence(session: Session, book: Book) -> bool:
+    return bool(
+        session.scalar(
+            select(
+                exists()
+                .where(EvidenceSpan.knowledge_object_id == KnowledgeObject.id)
+                .where(KnowledgeObject.book_id == book.id)
+            )
+        )
+    )
+
+
+def _is_stored_tree(stored: Sequence[Chapter], detected: Sequence[DetectedChapter]) -> bool:
+    """Whether the stored rows say what detection would write in their place."""
+    return [
+        (row.position, row.title, row.kind, row.source_line)
+        + tuple((section.position, section.title, section.source_line) for section in row.sections)
+        for row in stored
+    ] == [
+        (position, chapter.title, chapter.kind, chapter.line)
+        + tuple((at, section.title, section.line) for at, section in enumerate(chapter.sections))
+        for position, chapter in enumerate(detected)
+    ]
+
+
 def run_structure(session: Session, book_id: uuid.UUID, *, storage: BookStorage) -> StageReport:
-    """Replace the book's chapter/section tree from its parsed markdown."""
+    """Replace the book's chapter/section tree from its parsed markdown.
+
+    A tree that would come out the same is kept when the book has Evidence,
+    which goes with the chapter row it points into (ADR 0008). Evidence is also
+    what says the text has not changed since the book was extracted, because
+    the parse Stage deletes it otherwise. Without it the rows are replaced even if they look the same: the
+    summaries and passages that hang off them may be of an older text."""
     builder = _ReportBuilder("structure")
     book = _load_book(session, book_id)
     markdown = _read_parsed_markdown(book, storage)
     builder.log("structure: detecting chapters and sections")
     detected = detect_structure(markdown)
-    session.execute(delete(Chapter).where(Chapter.book_id == book.id))
-    for chapter_position, chapter in enumerate(detected):
-        session.add(
-            Chapter(
-                book_id=book.id,
-                position=chapter_position,
-                title=chapter.title,
-                kind=chapter.kind,
-                source_line=chapter.line,
-                sections=[
-                    Section(
-                        position=section_position,
-                        title=section.title,
-                        source_line=section.line,
-                    )
-                    for section_position, section in enumerate(chapter.sections)
-                ],
+    if _has_evidence(session, book) and _is_stored_tree(_book_chapters(session, book), detected):
+        builder.log("structure: the chapters and sections are unchanged; keeping them")
+    else:
+        session.execute(delete(Chapter).where(Chapter.book_id == book.id))
+        for chapter_position, chapter in enumerate(detected):
+            session.add(
+                Chapter(
+                    book_id=book.id,
+                    position=chapter_position,
+                    title=chapter.title,
+                    kind=chapter.kind,
+                    source_line=chapter.line,
+                    sections=[
+                        Section(
+                            position=section_position,
+                            title=section.title,
+                            source_line=section.line,
+                        )
+                        for section_position, section in enumerate(chapter.sections)
+                    ],
+                )
             )
-        )
     section_count = sum(len(chapter.sections) for chapter in detected)
     builder.counts["chapters"] = len(detected)
     builder.counts["sections"] = section_count
@@ -502,10 +542,11 @@ def run_summaries(
         chapter.summary_model = response.model
         chapter.summary_prompt_version = SUMMARY_PROMPT_VERSION
         for section, summary in zip(chapter.sections, section_summaries, strict=True):
+            # A kept row (ADR 0008) may hold an earlier summary's stamps.
+            summarised = summary is not None
             section.summary = summary
-            if summary is not None:
-                section.summary_model = response.model
-                section.summary_prompt_version = SUMMARY_PROMPT_VERSION
+            section.summary_model = response.model if summarised else None
+            section.summary_prompt_version = SUMMARY_PROMPT_VERSION if summarised else None
     builder.counts["chapters"] = len(chapters)
     builder.log(f"summaries: {len(chapters)} chapters summarized (prompt v{SUMMARY_PROMPT_VERSION})")
     session.commit()
@@ -598,6 +639,11 @@ def run_embeddings(
         for section in chapter.sections:
             if section.summary:
                 items.append((section, "section", section.summary))
+            else:
+                # A kept row (ADR 0008) may name a point this Stage removes.
+                section.embedding_id = None
+                section.embedding_model = None
+                section.embedded_at = None
     for knowledge_object in objects:
         items.append(
             (

@@ -10,7 +10,7 @@ import uuid
 from pathlib import Path
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, sessionmaker
 
 from booksmart_core.evidence_state import EvidenceState, evidence_state
@@ -80,6 +80,13 @@ class Shelf:
     def structure(self) -> None:
         with self.session_factory() as session:
             run_structure(session, self.book_id, storage=self.storage)
+
+    def other_chapters(self) -> None:
+        """Replace the chapters, as when the ones stored were detected otherwise."""
+        with self.session_factory() as session:
+            session.execute(update(Chapter).values(title="Detected otherwise"))
+            session.commit()
+        self.structure()
 
     def extract(self, llm: LLMProvider) -> StageReport:
         with self.session_factory() as session:
@@ -506,7 +513,7 @@ class TestEvidenceGoesWithTheTextItPointsInto:
     def test_replacing_the_chapters_removes_spans_and_keeps_objects(
         self, extracted: Shelf
     ) -> None:
-        extracted.structure()
+        extracted.other_chapters()
 
         assert extracted.evidence() == {"Pull": [], "Silt": []}
         assert extracted.span_count() == 0
@@ -580,7 +587,7 @@ class TestEvidenceState:
         }
 
     def test_new_chapters_leave_the_book_parsed_again(self, extracted: Shelf) -> None:
-        extracted.structure()
+        extracted.other_chapters()
 
         # Drift stays Unlocated: its quote was looked for and not found, and a
         # re-parse does not change that.
@@ -613,7 +620,7 @@ class TestEvidenceState:
                 row.evidence = []
             session.commit()
         if parsed_again:
-            extracted.structure()
+            extracted.other_chapters()
 
         # Parsed again or not, it never had Evidence to lose.
         assert set(self.states(extracted).values()) == {EvidenceState.PREDATES_EVIDENCE}

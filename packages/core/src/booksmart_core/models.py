@@ -46,7 +46,8 @@ class Book(Base):
     )
 
     # The current parsed-markdown artifact and the parser that produced it,
-    # written by the parse stage and replaced wholesale on every re-parse.
+    # written by the parse stage and replaced wholesale by a re-parse that
+    # produces any other text.
     # Downstream stages resolve their input from here instead of querying past
     # runs; NULL until the book has been parsed at least once.
     parsed_path: Mapped[str | None]
@@ -55,7 +56,8 @@ class Book(Base):
 
 class Chapter(Base):
     """A detected top-level unit of a book's logical structure. Replaced wholesale
-    on each successful ingestion run."""
+    by the structure Stage, unless the book has Evidence and the same tree is
+    detected again (ADR 0008)."""
 
     __tablename__ = "chapters"
 
@@ -156,7 +158,8 @@ class KnowledgeObject(Base):
     )
     # None of the quotes the model returned was found in the chapter. False for
     # an object that has no Evidence for any other reason: one extracted before
-    # Evidence existed, or one whose book was parsed again since.
+    # Evidence existed, or one whose book was parsed into other text or other
+    # chapters since.
     unlocated: Mapped[bool] = mapped_column(default=False, server_default=false())
 
     evidence: Mapped[list["EvidenceSpan"]] = relationship(
@@ -207,7 +210,8 @@ class Passage(Base):
     The row holds where the passage is, never what it says: the text is
     ``parsed_markdown[start_char:end_char]``, and ``Book.parsed_path`` stays the
     one place a book's words live. A passage goes with its chapter, which the
-    structure Stage deletes after a re-parse. Until that Stage has run, a
+    structure Stage deletes after a re-parse that changed the text or the
+    chapter tree. Until that Stage has run, a
     passage points into a file it was not cut from; Evidence spans close that
     window (see ``run_parse``) and passages do not."""
 

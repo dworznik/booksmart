@@ -55,7 +55,8 @@ It was extracted before Evidence existed:
 No Evidence: extracted before Evidence existed. Extract the book again to get it: `booksmart ingest <book-id>`
 ```
 
-Its book was parsed again since extraction:
+Its book was parsed again since extraction, and the text or the chapters came out
+different:
 
 ```text
 No Evidence: the book was parsed again since extraction. Extract the book again to get it: `booksmart ingest <book-id>`
@@ -66,7 +67,7 @@ books list` also print them, once per book. Neither marks Unlocated objects.
 
 `knowledge list` follows the book: by chapter, then by where each object's
 Evidence starts, with Unlocated objects last in their chapter. An id it prints
-can [survive a later extraction](evidence.md#what-extracting-a-book-again-keeps).
+can [survive a later ingest](evidence.md#what-extracting-a-book-again-keeps).
 
 ## Help and the generated reference
 

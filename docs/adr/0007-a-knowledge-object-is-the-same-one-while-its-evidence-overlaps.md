@@ -1,5 +1,9 @@
 # A knowledge object is the same one while its Evidence overlaps
 
+> Amended by [ADR 0008](./0008-a-re-parse-that-changes-nothing-keeps-evidence.md):
+> a re-parse ends every identity in the book only when it changes the text or the
+> chapter tree.
+
 The extraction Stage replaced a book's knowledge objects wholesale, each under
 a fresh random id, so anything that held an id was orphaned by the next
 extraction. Once an object has Evidence (ADR 0006) there is something to
