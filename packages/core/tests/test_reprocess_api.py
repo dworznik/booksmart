@@ -193,9 +193,10 @@ class TestExtractionScope:
 
         assert run["status"] == "succeeded"
         objects_after = knowledge_object_ids(session_factory, book_id)
-        # Replaced, not duplicated; and each rests on the same text again, so it
-        # is the same object (ADR 0007).
-        assert objects_after == objects_before
+        assert len(objects_after) == 3  # replaced, not duplicated
+        # Two rest on the same text again and keep their ids. The third quotes
+        # words its chapter has twice, and an Unlocated object never does.
+        assert len(objects_after & objects_before) == 2
         # Upstream artifacts reused: this run did not parse, so it records no
         # artifact of its own — extraction read the book's existing parsed_path.
         assert run["parser_used"] is None
