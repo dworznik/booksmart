@@ -21,6 +21,7 @@ VALID_ITEM = {
     "section_index": 0,
     "page": 4,
     "paragraph": 2,
+    "quotes": ["A small surface over powerful machinery."],
 }
 
 
@@ -80,6 +81,16 @@ class TestParseExtractionResponse:
         assert len(dropped) == 1
         assert "summary" in dropped[0]
 
+    @pytest.mark.parametrize("quotes", [None, [], ["  "], "one string", [1]])
+    def test_an_element_without_usable_quotes_is_dropped(self, quotes: object) -> None:
+        objects, dropped = parse_extraction_response(
+            as_json([dict(VALID_ITEM, quotes=quotes), VALID_ITEM])
+        )
+
+        assert len(objects) == 1
+        assert len(dropped) == 1
+        assert "element 0" in dropped[0] and "quotes" in dropped[0]
+
     def test_non_object_element_drops_with_reason(self) -> None:
         objects, dropped = parse_extraction_response(as_json([VALID_ITEM, "just a string"]))  # type: ignore[list-item]
 
@@ -130,6 +141,14 @@ class TestChapterBody:
 
         assert "Second chapter text." in body
         assert "First chapter text." not in body
+
+    def test_the_body_is_an_unedited_slice_whatever_ends_its_lines(self) -> None:
+        """A place found in the body is a place in the document only if nothing
+        before it was rewritten."""
+        markdown = "# One\r\nA\u2028B\x0cC\r\n\r\n# Two\r\nD\r\n"
+
+        assert chapter_body(markdown, 1, 6) == "# One\r\nA\u2028B\x0cC\r\n"
+        assert chapter_body(markdown, 6, None) == "# Two\r\nD"
 
     def test_missing_start_line_falls_back_to_whole_document(self) -> None:
         body = chapter_body(self.MARKDOWN, start_line=None, next_start_line=None)

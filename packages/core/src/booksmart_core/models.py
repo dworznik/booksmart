@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Text
+from sqlalchemy import JSON, DateTime, ForeignKey, Text, false
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -152,6 +152,45 @@ class KnowledgeObject(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow
     )
+    # None of the quotes the model returned was found in the chapter. False for
+    # an object that has no Evidence for any other reason: one extracted before
+    # Evidence existed, or one whose book was parsed again since.
+    unlocated: Mapped[bool] = mapped_column(default=False, server_default=false())
+
+    evidence: Mapped[list["EvidenceSpan"]] = relationship(
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="EvidenceSpan.position",
+    )
+
+
+class EvidenceSpan(Base):
+    """One stretch of the book's own text that a knowledge object rests on
+    (ADR 0006).
+
+    Written by the extraction Stage with its object. Like a passage, the row
+    holds where the text is and never what it says: the text is
+    ``parsed_markdown[start_char:end_char]``.
+
+    It goes with its object and with its chapter, and the parse Stage deletes a
+    book's spans before it replaces the file they point into, so a row that
+    exists can be read against the file that exists."""
+
+    __tablename__ = "evidence_spans"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    knowledge_object_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("knowledge_objects.id", ondelete="CASCADE"), index=True
+    )
+    chapter_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("chapters.id", ondelete="CASCADE"), index=True
+    )
+    # Book order within the object.
+    position: Mapped[int]
+    # Offsets into the parsed markdown as a Python string (code points, not
+    # bytes), end-exclusive.
+    start_char: Mapped[int]
+    end_char: Mapped[int]
 
 
 class Passage(Base):

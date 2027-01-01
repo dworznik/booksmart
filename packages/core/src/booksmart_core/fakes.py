@@ -11,7 +11,11 @@ import re
 import zlib
 from dataclasses import dataclass
 
-from booksmart_core.extraction import EXTRACTION_SYSTEM_PROMPT
+from booksmart_core.extraction import (
+    CHAPTER_TEXT_LABEL,
+    EXTRACTION_INSTRUCTION,
+    EXTRACTION_SYSTEM_PROMPT,
+)
 from booksmart_core.llm import (
     EmbeddingLimits,
     EmbeddingResponse,
@@ -43,7 +47,8 @@ _FAKE_EMBEDDING_LIMITS = {
 _FAKE_EMBEDDING_DEFAULT = EmbeddingLimits(max_batch=100)
 
 # One well-formed knowledge object per chapter, so the extraction stage's
-# parsing and persistence run for real.
+# parsing and persistence run for real. Asked about a chapter, the fake quotes
+# that chapter instead (see `_extraction_response`), so locating runs for real too.
 FAKE_KNOWLEDGE_OBJECTS = [
     {
         "type": "Principle",
@@ -54,6 +59,7 @@ FAKE_KNOWLEDGE_OBJECTS = [
         "section_index": None,
         "page": None,
         "paragraph": None,
+        "quotes": ["Fake providers return the same output for every call."],
     }
 ]
 
@@ -73,6 +79,17 @@ STAGE_RESPONSES: dict[str, str] = {
 DEFAULT_RESPONSE = "A deterministic fake response."
 
 
+def _extraction_response(prompt: str) -> str:
+    """The canned objects, resting on the longest line of the chapter in
+    ``prompt``: a stretch of the text, and the one least likely to recur in it."""
+    _, label, chapter = prompt.partition(f"\n{CHAPTER_TEXT_LABEL}\n")
+    if not label:
+        return STAGE_RESPONSES[EXTRACTION_SYSTEM_PROMPT]
+    body = chapter.removesuffix(f"\n\n{EXTRACTION_INSTRUCTION}")
+    quote = max(body.splitlines(), key=len, default="")
+    return json.dumps([{**item, "quotes": [quote]} for item in FAKE_KNOWLEDGE_OBJECTS])
+
+
 class FakeLLMProvider:
     def __init__(self, model: str = FAKE_LLM_MODEL) -> None:
         self.model = model
@@ -80,7 +97,10 @@ class FakeLLMProvider:
         self.max_output_tokens = limits.max_output_tokens
 
     def complete(self, prompt: str, *, system: str | None = None) -> LLMResponse:
-        text = STAGE_RESPONSES.get(system or "", DEFAULT_RESPONSE)
+        if system == EXTRACTION_SYSTEM_PROMPT:
+            text = _extraction_response(prompt)
+        else:
+            text = STAGE_RESPONSES.get(system or "", DEFAULT_RESPONSE)
         return LLMResponse(text=text, model=self.model, input_tokens=0, output_tokens=0)
 
 

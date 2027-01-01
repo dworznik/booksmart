@@ -248,7 +248,7 @@ class TestExtractionScope:
             )
         assert all(ko.embedding_id is not None for ko in objects)
         assert run["model_version"] == "llm=stub-llm-1,embedding=stub-embed-1"
-        assert run["prompt_version"] == "extraction=2"
+        assert run["prompt_version"] == "extraction=3,locating=1"
 
     def test_extraction_rerun_fails_clearly_when_artifact_missing_on_disk(
         self,
@@ -318,7 +318,7 @@ class TestFullScope:
         assert len(outline_after) == len(outline_before)
         assert run["extraction_version"] == EXTRACTION_VERSION
         assert run["model_version"] == "llm=stub-llm-1,embedding=stub-embed-1"
-        assert run["prompt_version"] == "profile=1,extraction=2,summary=1"
+        assert run["prompt_version"] == "profile=1,extraction=3,locating=1,summary=1"
 
 
 class TestTokenUsage:
