@@ -454,7 +454,9 @@ class OpenAIEmbeddingProvider:
         self.max_batch = limits.max_batch
         self.max_batch_tokens = limits.max_batch_tokens
         self.embedding_dimensions = limits.embedding_dimensions
-        self._client = client or openai.OpenAI(api_key=api_key, base_url=base_url)
+        self._client = client or openai.OpenAI(
+            api_key=api_key, base_url=base_url, max_retries=CLIENT_MAX_RETRIES
+        )
 
     def embed(self, texts: list[str]) -> EmbeddingResponse:
         response = self._client.embeddings.create(model=self.model, input=texts)
