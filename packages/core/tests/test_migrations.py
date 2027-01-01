@@ -12,9 +12,11 @@ from alembic import command
 from alembic.config import Config as AlembicConfig
 from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import create_engine, inspect, select, text
+from sqlalchemy.orm import Session
 
 from booksmart_core import MIGRATIONS_PATH
+from booksmart_core.models import KnowledgeObject
 
 EXPECTED_TABLES = {
     "books",
@@ -25,6 +27,7 @@ EXPECTED_TABLES = {
     "runs",
     "run_stages",
     "passages",
+    "evidence_spans",
 }
 
 
@@ -145,3 +148,37 @@ def test_stamping_head_would_skip_every_revision_after_the_baseline(
     finally:
         engine.dispose()
     assert not EXPECTED_TABLES <= tables
+
+
+def test_objects_stored_before_evidence_remain_readable(tmp_path: Path) -> None:
+    """They gain no Evidence and are not called Unlocated: nobody looked."""
+    url = f"sqlite:///{tmp_path / 'older.db'}"
+    command.upgrade(_alembic_config(url), "0003")
+    engine = create_engine(url)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO books (id, title, author, original_filename, file_format,"
+                " storage_path, checksum, file_hash, uploaded_at)"
+                " VALUES (:id, 't', 'a', 'f.pdf', 'pdf', 'p', 'c', 'h', '2026-01-01 00:00:00')"
+            ),
+            {"id": "a" * 32},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO knowledge_objects (id, book_id, type, title, content, summary,"
+                " source_location, confidence, extraction_model, extraction_prompt_version,"
+                " created_at) VALUES (:id, :book, 'Principle', 'Old', 'c', 's', 'chapter 1',"
+                " 0.5, 'm', '2', '2026-01-01 00:00:00')"
+            ),
+            {"id": "b" * 32, "book": "a" * 32},
+        )
+
+    command.upgrade(_alembic_config(url), "head")
+
+    with Session(engine) as session:
+        stored = session.scalars(select(KnowledgeObject)).one()
+        assert stored.title == "Old"
+        assert stored.unlocated is False
+        assert stored.evidence == []
+    engine.dispose()

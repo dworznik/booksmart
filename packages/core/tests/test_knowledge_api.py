@@ -24,6 +24,7 @@ CHAPTER_ONE_OBJECTS = [
         "section_index": 0,
         "page": 4,
         "paragraph": 2,
+        "quotes": ["Body text explaining the idea"],
     },
     {
         "type": "Definition",
@@ -34,6 +35,7 @@ CHAPTER_ONE_OBJECTS = [
         "section_index": None,
         "page": None,
         "paragraph": None,
+        "quotes": ["Body text explaining the idea"],
     },
 ]
 
@@ -47,6 +49,7 @@ CHAPTER_TWO_OBJECTS = [
         "section_index": 0,
         "page": 11,
         "paragraph": 1,
+        "quotes": ["Body text explaining the idea"],
     },
 ]
 
@@ -86,7 +89,7 @@ class TestKnowledgeExtractionStage:
         assert principle["page"] == 4
         assert principle["paragraph"] == 2
         assert principle["extraction_model"] == "stub-llm-1"
-        assert principle["extraction_prompt_version"] == "2"
+        assert principle["extraction_prompt_version"] == "3"
         assert "Chapter One: Modules" in str(principle["source_location"])
         assert "Deep Modules" in str(principle["source_location"])
 

@@ -20,6 +20,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from booksmart_core.config import Settings
 from booksmart_core.errors import StagePreconditionError
+from booksmart_core.evidence import LOCATING_VERSION
 from booksmart_core.extraction import EXTRACTION_PROMPT_VERSION
 from booksmart_core.llm import (
     EmbeddingProvider,
@@ -96,6 +97,9 @@ def _version_stamps(
         prompts.append(f"profile={PROFILE_PROMPT_VERSION}")
     if "extraction" in stages:
         prompts.append(f"extraction={EXTRACTION_PROMPT_VERSION}")
+        # Not a prompt, and recorded with them: two shares of located objects
+        # compare only under the same prompt and the same locating rule.
+        prompts.append(f"locating={LOCATING_VERSION}")
     if "summaries" in stages:
         prompts.append(f"summary={SUMMARY_PROMPT_VERSION}")
     return EXTRACTION_VERSION, ",".join(models) or None, ",".join(prompts) or None

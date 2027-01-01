@@ -15,7 +15,7 @@ those to its own retry semantics.
 """
 
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Literal, TypeVar
@@ -24,6 +24,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from booksmart_core.errors import StagePreconditionError
+from booksmart_core.evidence import LocatedSpan, Refusal, locate_quote
 from booksmart_core.extraction import (
     EXTRACTION_PROMPT_VERSION,
     EXTRACTION_SYSTEM_PROMPT,
@@ -31,6 +32,7 @@ from booksmart_core.extraction import (
     build_extraction_prompt,
     describe_source,
     iter_chapter_bodies,
+    iter_chapter_bounds,
     parse_extraction_response,
     resolve_source,
 )
@@ -41,7 +43,15 @@ from booksmart_core.llm import (
     LLMResponse,
     embedding_batches,
 )
-from booksmart_core.models import Book, BookProfile, Chapter, KnowledgeObject, Passage, Section
+from booksmart_core.models import (
+    Book,
+    BookProfile,
+    Chapter,
+    EvidenceSpan,
+    KnowledgeObject,
+    Passage,
+    Section,
+)
 from booksmart_core.parsing import ExtractorRouter
 from booksmart_core.passages import cut_passages
 from booksmart_core.profile import PROFILE_PROMPT_VERSION, PROFILE_SYSTEM_PROMPT, build_profile_prompt
@@ -62,6 +72,9 @@ Stage = Literal["parse", "structure", "profile", "extraction", "summaries", "emb
 # Stages that call an LLM provider (used by the Runner to decide what to build
 # and which version stamps to record).
 LLM_STAGES: frozenset[Stage] = frozenset({"profile", "extraction", "summaries"})
+
+# How many Evidence spans one knowledge object keeps (ADR 0006).
+MAX_EVIDENCE_SPANS = 3
 
 
 @dataclass(frozen=True)
@@ -211,10 +224,23 @@ def run_parse(
 
     ``parser_used`` records the *route* the document took, not a library name —
     the column keeps its schema and its old name, and `EXTRACTION_VERSION` is
-    what says which vocabulary a row is written in."""
+    what says which vocabulary a row is written in.
+
+    The book's Evidence spans are offsets into the file this replaces, so they
+    are deleted, and that is committed, before the file is touched. The chapter
+    cascade would only reach them once the structure Stage has run, and a run
+    can stop before it. The knowledge objects stay."""
     builder = _ReportBuilder("parse")
     book = _load_book(session, book_id)
     result = router.extract(storage.resolve(book.storage_path), book.file_format, builder.log)
+    session.execute(
+        delete(EvidenceSpan).where(
+            EvidenceSpan.knowledge_object_id.in_(
+                select(KnowledgeObject.id).where(KnowledgeObject.book_id == book.id)
+            )
+        )
+    )
+    session.commit()
     parsed_path = storage.save_parsed(book.id, result.markdown)
     book.parsed_path = str(parsed_path)
     book.parser_used = result.route
@@ -279,20 +305,50 @@ def run_profile(session: Session, book_id: uuid.UUID, *, llm: LLMProvider) -> St
     return builder.finish()
 
 
+def _locate_evidence(
+    body: str, quotes: Sequence[str]
+) -> tuple[list[LocatedSpan], list[Refusal]]:
+    """Every distinct place the quotes were found in the chapter, in book order,
+    and a refusal for each quote that was not."""
+    found: set[LocatedSpan] = set()
+    refusals: list[Refusal] = []
+    for quote in quotes:
+        match locate_quote(body, quote):
+            case LocatedSpan() as span:
+                found.add(span)
+            case refusal:
+                refusals.append(refusal)
+    return sorted(found, key=lambda span: (span.start_char, span.end_char)), refusals
+
+
 def run_extraction(
     session: Session, book_id: uuid.UUID, *, llm: LLMProvider, storage: BookStorage
 ) -> StageReport:
-    """Replace the book's knowledge objects, one LLM call per chapter."""
+    """Replace the book's knowledge objects and their Evidence, one LLM call per
+    chapter.
+
+    The model returns quotes and this Stage finds them, in the chapter the model
+    was shown and nowhere else (ADR 0006). An object none of whose quotes is
+    found is stored all the same, marked Unlocated. No quote reaches the log or
+    the database: one that was found is offsets, and one that was not may be
+    words the book never said."""
     builder = _ReportBuilder("extraction")
     book = _load_book(session, book_id)
     markdown = _read_parsed_markdown(book, storage)
     builder.log("extraction: extracting knowledge objects")
     chapters = _book_chapters(session, book)
     session.execute(delete(KnowledgeObject).where(KnowledgeObject.book_id == book.id))
-    total = 0
+    builder.counts.update(
+        knowledge_objects=0,
+        objects_located=0,
+        objects_unlocated=0,
+        quotes_not_found=0,
+        quotes_ambiguous=0,
+    )
     if not chapters:
         builder.log("extraction: no chapters detected; nothing to extract")
-    for chapter, body in iter_chapter_bodies(chapters, markdown):
+    for chapter, chapter_start, chapter_end in iter_chapter_bounds(chapters, markdown):
+        body = markdown[chapter_start:chapter_end]
         (extracted_objects, dropped), response = _complete_and_parse(
             llm,
             build_extraction_prompt(book, chapter, body),
@@ -310,6 +366,22 @@ def run_extraction(
                     f"extraction: section_index {extracted.section_index} out of range "
                     f"for chapter {chapter.position + 1}; keeping chapter link only"
                 )
+            spans, refusals = _locate_evidence(body, extracted.quotes)
+            builder.counts["quotes_not_found"] += refusals.count(Refusal.NOT_FOUND)
+            builder.counts["quotes_ambiguous"] += refusals.count(Refusal.AMBIGUOUS)
+            if len(extracted.quotes) > MAX_EVIDENCE_SPANS:
+                builder.log(
+                    f"extraction: warning: chapter {chapter.position + 1} "
+                    f"{extracted.title!r} returned {len(extracted.quotes)} quotes; "
+                    f"keeping at most the {MAX_EVIDENCE_SPANS} that come first in the book"
+                )
+            if not spans:
+                builder.log(
+                    f"extraction: chapter {chapter.position + 1} "
+                    f"{extracted.title!r} is Unlocated"
+                )
+            builder.counts["knowledge_objects"] += 1
+            builder.counts["objects_located" if spans else "objects_unlocated"] += 1
             session.add(
                 KnowledgeObject(
                     book_id=book.id,
@@ -326,12 +398,21 @@ def run_extraction(
                     paragraph=extracted.paragraph,
                     extraction_model=response.model,
                     extraction_prompt_version=EXTRACTION_PROMPT_VERSION,
+                    unlocated=not spans,
+                    evidence=[
+                        EvidenceSpan(
+                            chapter_id=chapter.id,
+                            position=position,
+                            start_char=chapter_start + span.start_char,
+                            end_char=chapter_start + span.end_char,
+                        )
+                        for position, span in enumerate(spans[:MAX_EVIDENCE_SPANS])
+                    ],
                 )
             )
-            total += 1
-    builder.counts["knowledge_objects"] = total
     builder.log(
-        f"extraction: {total} knowledge objects from {len(chapters)} chapters "
+        f"extraction: {builder.counts['knowledge_objects']} knowledge objects from "
+        f"{len(chapters)} chapters, {builder.counts['objects_unlocated']} Unlocated "
         f"(prompt v{EXTRACTION_PROMPT_VERSION})"
     )
     session.commit()
