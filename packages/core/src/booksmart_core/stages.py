@@ -34,7 +34,7 @@ from booksmart_core.extraction import (
     iter_chapter_bodies,
     iter_chapter_bounds,
     parse_extraction_response,
-    resolve_source,
+    section_at,
 )
 from booksmart_core.identity import StoredObject, Stretch, match_objects
 from booksmart_core.llm import (
@@ -356,7 +356,8 @@ def run_extraction(
 
     The model returns quotes and this Stage finds them, in the chapter the model
     was shown and nowhere else (ADR 0006). An object none of whose quotes is
-    found is stored all the same, marked Unlocated. No quote reaches the log or
+    found is stored all the same, marked Unlocated. Its section is the one its
+    first span falls in, and an Unlocated object names none. No quote reaches the log or
     the database: one that was found is offsets, and one that was not may be
     words the book never said.
 
@@ -402,13 +403,8 @@ def run_extraction(
             builder.log(f"extraction: chapter {chapter.position + 1} dropped element — {reason}")
         objects: list[KnowledgeObject] = []
         for extracted in extracted_objects:
-            section, source_location = resolve_source(chapter, extracted.section_index)
-            if extracted.section_index is not None and section is None:
-                builder.log(
-                    f"extraction: section_index {extracted.section_index} out of range "
-                    f"for chapter {chapter.position + 1}; keeping chapter link only"
-                )
             spans, refusals = _locate_evidence(body, extracted.quotes)
+            section = section_at(chapter, body, spans[0].start_char) if spans else None
             builder.counts["quotes_not_found"] += refusals.count(Refusal.NOT_FOUND)
             builder.counts["quotes_ambiguous"] += refusals.count(Refusal.AMBIGUOUS)
             if len(extracted.quotes) > MAX_EVIDENCE_SPANS:
@@ -433,11 +429,9 @@ def run_extraction(
                     title=extracted.title,
                     content=extracted.content,
                     summary=extracted.summary,
-                    source_location=source_location,
+                    source_location=describe_source(chapter, section),
                     confidence=extracted.confidence,
                     edition=book.edition,
-                    page=extracted.page,
-                    paragraph=extracted.paragraph,
                     extraction_model=response.model,
                     extraction_prompt_version=EXTRACTION_PROMPT_VERSION,
                     unlocated=not spans,
