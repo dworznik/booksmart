@@ -483,3 +483,82 @@ class TestOpenAIProvider:
 
         with pytest.raises(LLMError, match="empty"):
             provider.complete("Describe the book.")
+
+
+def _chat_client(usage: Any) -> Any:
+    """A client whose one completion carries ``usage`` as the vendor sent it."""
+    return SimpleNamespace(
+        chat=SimpleNamespace(
+            completions=SimpleNamespace(
+                create=lambda **kwargs: SimpleNamespace(
+                    model=kwargs["model"],
+                    choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))],
+                    usage=usage,
+                )
+            )
+        )
+    )
+
+
+class TestBilledOutputTokens:
+    """What a completion is billed for is what a Run records as its output.
+
+    Gemini's compatible endpoint counts only the visible answer in
+    ``completion_tokens``; what the model spent thinking is billed as output and
+    appears nowhere but as the gap in ``total_tokens``."""
+
+    def test_gemini_output_includes_the_thinking_the_endpoint_leaves_out(self) -> None:
+        provider = GeminiProvider(
+            model="gemini-3.1-flash-lite",
+            client=_chat_client(
+                SimpleNamespace(prompt_tokens=13, completion_tokens=2, total_tokens=268)
+            ),
+        )
+
+        response = provider.complete("How many primes are below 50?")
+
+        assert response.input_tokens == 13
+        assert response.output_tokens == 255
+
+    def test_gemini_output_is_the_answer_alone_when_the_model_did_not_think(self) -> None:
+        provider = GeminiProvider(
+            model="gemini-3.1-flash-lite",
+            client=_chat_client(
+                SimpleNamespace(prompt_tokens=13, completion_tokens=2, total_tokens=15)
+            ),
+        )
+
+        assert provider.complete("How many primes are below 50?").output_tokens == 2
+
+    def test_gemini_without_a_total_falls_back_to_the_answer_count(self) -> None:
+        provider = GeminiProvider(
+            model="gemini-3.1-flash-lite",
+            client=_chat_client(
+                SimpleNamespace(prompt_tokens=13, completion_tokens=2, total_tokens=None)
+            ),
+        )
+
+        assert provider.complete("How many primes are below 50?").output_tokens == 2
+
+    def test_gemini_never_records_less_than_the_answer(self) -> None:
+        # A total that does not add up is not a reason to under-report.
+        provider = GeminiProvider(
+            model="gemini-3.1-flash-lite",
+            client=_chat_client(
+                SimpleNamespace(prompt_tokens=13, completion_tokens=2, total_tokens=10)
+            ),
+        )
+
+        assert provider.complete("How many primes are below 50?").output_tokens == 2
+
+    def test_openai_output_is_the_completion_count_untouched(self) -> None:
+        # OpenAI documents completion_tokens as already including reasoning
+        # tokens, so the total must not be used to add them a second time.
+        provider = OpenAIProvider(
+            model="gpt-5.5",
+            client=_chat_client(
+                SimpleNamespace(prompt_tokens=13, completion_tokens=258, total_tokens=271)
+            ),
+        )
+
+        assert provider.complete("How many primes are below 50?").output_tokens == 258
