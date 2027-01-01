@@ -77,7 +77,7 @@ def cut_passages(chapters: Sequence[Chapter], markdown: str) -> list[PassageSpan
         start = min(chapter.source_line - 1, len(lines.text))
         following = located[index + 1].source_line if index + 1 < len(located) else None
         end = min(following - 1, len(lines.text)) if following is not None else len(lines.text)
-        for section, first, last in _segments(chapter, start, end):
+        for section, first, last in chapter_segments(chapter, start, end):
             for start_char, end_char in _pack(_pieces(lines, first, last)):
                 passages.append(
                     PassageSpan(
@@ -124,11 +124,12 @@ class _Piece:
     heading: bool = False
 
 
-def _segments(
+def chapter_segments(
     chapter: Chapter, start: int, end: int
 ) -> Iterator[tuple[Section | None, int, int]]:
     """The chapter's line range cut at its section headings: the text before the
-    first section (belonging to no section), then each section's own."""
+    first section (belonging to no section), then each section's own. Lines are
+    0-based and ``end`` is exclusive."""
     bounds: list[tuple[Section | None, int]] = [(None, start)]
     for section in chapter.sections:
         # A section with no recorded line, or one outside the chapter, cannot
