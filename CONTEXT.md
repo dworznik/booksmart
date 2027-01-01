@@ -86,6 +86,40 @@ _Avoid_, **for a decline**: skip, fallback, low confidence. (A *skipped* spine
 document is a different thing — furniture that was read and discarded, not a
 signal that was refused.)
 
+### Knowledge
+
+**Knowledge object**:
+One idea a book asserts, stated in the book's own terms and typed as one of a
+fixed set of kinds (a Practice, a Principle, a Tradeoff and so on). Written by a
+model reading one chapter, and resting on Evidence in that chapter. An idea
+with no text behind it is not a knowledge object; a synthesis of a whole
+chapter belongs in the chapter's summary.
+_Avoid_: claim, fact, insight, note
+
+**Evidence**:
+The book's own text that a knowledge object rests on, found by booksmart in the
+chapter the object came from and never taken on the model's word (ADR 0006).
+One to three Evidence spans. An object keeps its identity across extractions
+for as long as its Evidence overlaps (ADR 0007).
+_Avoid_: citation, source, provenance (that is the model and prompt an object
+records), grounding
+
+**Evidence span**:
+One contiguous stretch of the parsed markdown within an object's Evidence,
+addressed the way a Passage is. Spans of one object are equal and held in book
+order. What the model returns is a *quote*; it becomes a span only once it has
+been located, and "quote" is never used for located text.
+_Avoid_: run (a Run is an execution of the pipeline), passage (a Passage is a
+different record), excerpt, snippet
+
+**Unlocated**:
+Said of a knowledge object none of whose quotes could be found in its chapter.
+It is kept with its content and has no Evidence. Not said of an object that has
+no Evidence for another reason: one extracted before Evidence existed, or one
+whose book was parsed again since.
+_Avoid_: declined (a Decline is an Extractor's), dropped, unsupported,
+ungrounded, unverified
+
 ### Model providers
 
 **Provider**:
