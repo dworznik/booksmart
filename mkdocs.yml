@@ -80,6 +80,7 @@ nav:
       - getting-started/installation.md
       - getting-started/quickstart.md
       - getting-started/configuration.md
+  - Evidence: evidence.md
   - CLI reference: cli.md
   - API reference:
       - api/index.md
