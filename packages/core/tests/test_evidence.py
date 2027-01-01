@@ -90,6 +90,15 @@ class TestTypography:
         assert locate_quote("The caf\u00e9 rule.", "The cafe") is Refusal.NOT_FOUND
         assert locate_quote("The cafe\u0301 rule.", "The cafe") is Refusal.NOT_FOUND
 
+    def test_a_mark_that_only_decomposes_to_marks_belongs_to_its_letter(self) -> None:
+        """U+0F73 is not a combining character to Unicode and is two of them once
+        decomposed. Cut from its letter, it would keep its marks out of the order
+        the same text has when it is encoded the other way."""
+        text = "Call it \u0f40\u0f74\u0f73 now."
+        assert located_text(text, "it \u0f40\u0f71\u0f72\u0f74 now") == (
+            "it \u0f40\u0f74\u0f73 now"
+        )
+
 
 class TestMarkdownMarkers:
     def test_emphasis_in_the_text_and_not_in_the_quote(self) -> None:
@@ -127,6 +136,10 @@ class TestMarkdownMarkers:
             (r"Open C:\new now.", "Open C:new now."),
         ):
             assert locate_quote(text, quote) is Refusal.NOT_FOUND
+
+    def test_a_letter_keeps_its_underscore_however_its_accent_is_encoded(self) -> None:
+        for text in ("Set caf\u00e9_name now.", "Set cafe\u0301_name now."):
+            assert locate_quote(text, "Set caf\u00e9name now.") is Refusal.NOT_FOUND
 
     def test_a_heading_marker_is_dropped_when_the_quote_lost_its_line_breaks(self) -> None:
         text = "Then cut.\n\n## **Caches**\n\nThey lie."

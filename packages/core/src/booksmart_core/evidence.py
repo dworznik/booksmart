@@ -150,9 +150,18 @@ def _units(text: str) -> Iterator[tuple[int, int]]:
     it: the accent belongs to its letter, however the two are encoded."""
     start = 0
     for index in range(1, len(text) + 1):
-        if index == len(text) or not unicodedata.combining(text[index]):
+        if index == len(text) or not _is_mark(text[index]):
             yield start, index
             start = index
+
+
+def _is_mark(char: str) -> bool:
+    """Whether ``char`` belongs to the letter before it. Asked of what it
+    decomposes to, because a few marks (U+0F73 is one) are not combining
+    characters themselves and come apart into ones that are."""
+    return not char.isascii() and bool(
+        unicodedata.combining(unicodedata.normalize("NFKD", char)[0])
+    )
 
 
 def _marker_offsets(text: str) -> frozenset[int]:
@@ -166,7 +175,11 @@ def _marker_offsets(text: str) -> frozenset[int]:
     offsets = {i for match in _HEADING_MARKER.finditer(text) for i in range(*match.span())}
     for match in _MARKER_RUN.finditer(text):
         start, end = match.span()
-        before, after = text[start - 1 : start], text[end : end + 1]
+        # The letter before, not the accent on it.
+        letter = start
+        while letter > 0 and _is_mark(text[letter - 1]):
+            letter -= 1
+        before, after = text[letter - 1 : letter], text[end : end + 1]
         inside_a_word = before.isalnum() and after.isalnum()
         alone = not before.strip() and not after.strip()
         for index in range(start, end):
