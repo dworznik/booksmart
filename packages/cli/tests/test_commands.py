@@ -5,11 +5,14 @@ guards, knowledge filtering, and the not-found / bad-input cases that used to be
 
 import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 
+from booksmart_core.models import Chapter, EvidenceSpan, KnowledgeObject
 from typer.testing import CliRunner
 
 from booksmart_cli.main import app
+from booksmart_cli.runtime import Runtime
 
 
 def _ingested(
@@ -161,6 +164,56 @@ def test_knowledge_list_filters_by_type(
     empty = runner.invoke(app, ["knowledge", "list", book_id, "--type", "Checklist"])
     assert empty.exit_code == 0
     assert "No knowledge objects" in empty.stdout
+
+
+def test_knowledge_list_is_in_book_order_however_old_the_objects_are(
+    runner: CliRunner,
+    home: Path,
+    tmp_path: Path,
+    make_pdf: Callable[..., Path],
+    add_book: Callable[..., str],
+) -> None:
+    """A re-extraction keeps some objects and adds others between them."""
+    book_id = uuid.UUID(add_book(make_pdf(tmp_path / "book.pdf")))
+    with Runtime.load().session_factory() as session:
+        chapters = [Chapter(book_id=book_id, position=n, title=f"C{n}") for n in range(2)]
+        session.add_all(chapters)
+        session.flush()
+        for age, (title, chapter, start) in enumerate(
+            [("fourth", 1, 90), ("third", 0, None), ("second", 0, 50), ("first", 0, 10)]
+        ):
+            session.add(
+                KnowledgeObject(
+                    book_id=book_id,
+                    chapter_id=chapters[chapter].id,
+                    type="Principle",
+                    title=title,
+                    content="c",
+                    summary="s",
+                    source_location="somewhere",
+                    confidence=0.5,
+                    extraction_model="m",
+                    extraction_prompt_version="3",
+                    unlocated=start is None,
+                    created_at=datetime(2026, 1, 1 + age, tzinfo=UTC),
+                    evidence=[]
+                    if start is None
+                    else [
+                        EvidenceSpan(
+                            chapter_id=chapters[chapter].id,
+                            position=0,
+                            start_char=start,
+                            end_char=start + 5,
+                        )
+                    ],
+                )
+            )
+        session.commit()
+
+    listing = runner.invoke(app, ["knowledge", "list", str(book_id)]).stdout
+
+    titles = ["first", "second", "third", "fourth"]
+    assert sorted(titles, key=listing.index) == titles
 
 
 def test_knowledge_list_invalid_type_is_rejected(
