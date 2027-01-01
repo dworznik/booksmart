@@ -1,7 +1,7 @@
 # One whole book on the Gemini Providers (2027-01-01)
 
 Evidence for [Ingest one uncopyrighted book end to end on Gemini](https://github.com/dworznik/booksmart/issues/48),
-part of the map [Support Gemini](https://github.com/dworznik/booksmart/issues/39).
+part of [Map: Gemini as a Provider a whole book can rely on](https://github.com/dworznik/booksmart/issues/39).
 Nothing here changes code. The raw record of every vendor call is
 [`gemini-whole-book-ingest/calls.jsonl`](./gemini-whole-book-ingest/calls.jsonl).
 
