@@ -88,8 +88,22 @@ class BookStorage:
         relative = Path("parsed") / str(book_id) / "parsed.md"
         target = self._root / relative
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(markdown, encoding="utf-8")
+        # No newline translation, so the file is the text on every platform and
+        # `holds_parsed` can compare the two.
+        target.write_text(markdown, encoding="utf-8", newline="")
         return relative
+
+    def holds_parsed(self, stored_path: str | Path, markdown: str) -> bool:
+        """Whether the file at ``stored_path`` is exactly this markdown.
+
+        Compared as bytes: reading the file as text would fold its line
+        separators and call two different texts the same. A file that is missing
+        or cannot be read holds nothing."""
+        try:
+            held = self.resolve(stored_path).read_bytes()
+        except OSError:
+            return False
+        return held == markdown.encode("utf-8")
 
     def save_log(self, run_id: uuid.UUID, content: str) -> Path:
         """Persist a run's log. Not referenced from the database, so it stays an

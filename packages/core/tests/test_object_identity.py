@@ -174,7 +174,7 @@ class TestAnObjectOnAnotherPlaceIsAnotherObject:
     def test_new_chapters_end_every_identity(self, book: Extractions) -> None:
         answer = [element("Moon", MOON)], [element("Silt", HARBOUR)]
         first = book.run(*answer)
-        book.shelf.structure()
+        book.shelf.other_chapters()
 
         second = book.run(*answer)
 

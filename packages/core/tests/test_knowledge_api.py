@@ -129,7 +129,9 @@ class TestKnowledgeExtractionStage:
 
         objects = knowledge_objects(session_factory, book_id)
         assert len(objects) == 3  # replaced, not accumulated
-        assert first_ids.isdisjoint({o["id"] for o in objects})
+        # The book parsed to the same text, so the two located objects keep
+        # their ids. The third is Unlocated and never does.
+        assert len(first_ids & {o["id"] for o in objects}) == 2
 
     def test_invalid_response_fails_run_and_preserves_previous_objects(
         self,

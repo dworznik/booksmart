@@ -16,7 +16,8 @@ from typer.testing import CliRunner
 from booksmart_cli.main import app
 from booksmart_cli.runtime import Runtime
 from booksmart_core.models import Book, EvidenceSpan, KnowledgeObject
-from booksmart_core.stages import run_structure
+from booksmart_core.parsing import ExtractorReport, ParseResult
+from booksmart_core.stages import run_parse, run_structure
 
 # Wider than a terminal, and with what rich would rewrite if it were asked to
 # render it: markup, an emoji code, a tab, a line break of the book's own.
@@ -29,6 +30,16 @@ MARKDOWN = f"# Chapter One\n\n{FIRST}\n\nNot quoted.\n\n{SECOND}\n"
 
 PREDATES = "extracted before Evidence existed"
 PARSED_AGAIN = "parsed again since extraction"
+
+
+class StubRouter:
+    """Parses any document into the same text."""
+
+    def __init__(self, markdown: str) -> None:
+        self.markdown = markdown
+
+    def extract(self, path: Path, file_format: str, log: object) -> ParseResult:
+        return ParseResult(markdown=self.markdown, report=ExtractorReport(route="pdf"))
 
 
 class Library:
@@ -94,10 +105,17 @@ class Library:
                     obj.extraction_prompt_version = version
             session.commit()
 
-    def parse_again(self, book_id: str) -> None:
+    def parse_again(self, book_id: str, *, added: str = "") -> None:
         """What a re-parse leaves when nothing after the structure Stage ran."""
         runtime = Runtime.load()
+        router = StubRouter(self.parsed_file(book_id).read_text(encoding="utf-8") + added)
         with runtime.session_factory() as session:
+            run_parse(
+                session,
+                uuid.UUID(book_id),
+                router=router,  # type: ignore[arg-type]
+                storage=runtime.storage,
+            )
             run_structure(session, uuid.UUID(book_id), storage=runtime.storage)
 
 
@@ -160,13 +178,26 @@ def test_show_says_an_object_predates_evidence(library: Library) -> None:
 
 def test_show_says_the_book_was_parsed_again(library: Library) -> None:
     book_id = library.add()
-    library.parse_again(book_id)
+    library.parse_again(book_id, added="\nAnother line.\n")
 
     shown = library.prose("knowledge", "show", library.object_id(book_id))
 
     assert PARSED_AGAIN in shown
     assert f"`booksmart ingest {book_id}`" in shown
     assert "Unlocated" not in shown
+
+
+def test_a_parse_into_the_same_text_leaves_nothing_to_report(library: Library) -> None:
+    book_id = library.add()
+    object_id = library.object_id(book_id)
+    shown = library.run("knowledge", "show", object_id)
+    assert "Evidence 1 of 1" in shown
+
+    library.parse_again(book_id)
+
+    assert library.run("knowledge", "show", object_id) == shown
+    assert "Evidence" not in library.run("knowledge", "list", book_id)
+    assert "Evidence" not in library.run("books", "list")
 
 
 def test_show_survives_a_missing_parsed_file(library: Library) -> None:
@@ -205,7 +236,7 @@ def test_listings_give_one_notice_per_book(library: Library, reason: str) -> Non
     if reason == PREDATES:
         library.strip(book_id, version="2")
     else:
-        library.parse_again(book_id)
+        library.parse_again(book_id, added="\nAnother line.\n")
 
     # Two objects, one notice.
     for listing in (["knowledge", "list", book_id], ["books", "list"]):

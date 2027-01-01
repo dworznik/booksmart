@@ -59,7 +59,7 @@ first says anything about the model.
 | --- | --- | --- |
 | **Unlocated** | None of the model's quotes for the object could be located in its chapter. | Treat the object with care. It keeps its content, but there is no text to check it against. Extracting again may or may not locate it. |
 | Extracted before Evidence existed | An older version of booksmart extracted the object and never asked for quotes. | Ingest the book again. |
-| Parsed again since extraction | The book's text was replaced, so its Evidence was removed rather than left pointing into the wrong text. | Ingest the book again. |
+| Parsed again since extraction | The book's text or its chapters came out different, so its Evidence was removed rather than left pointing into the wrong text. | Ingest the book again. |
 
 To ingest the book again, run every Stage:
 
@@ -74,8 +74,9 @@ looks like.
 
 ## What extracting a book again keeps
 
-Extracting a book again replaces all its knowledge objects. To redo it without
-parsing the book again, use the `extraction` Scope:
+Extracting a book again replaces all its knowledge objects. A full `booksmart
+ingest <book-id>` does it after parsing the book again. To redo it without
+parsing, use the `extraction` Scope:
 
 ```console
 $ booksmart ingest <book-id> --scope extraction
@@ -97,13 +98,16 @@ Expect some objects to come and go even when nothing about the book or the
 model has changed: a model does not return the same ideas twice. `booksmart runs
 show` counts how many objects were kept, added and removed.
 
-!!! note "Parsing a book again ends every id in it"
-    A full `booksmart ingest <book-id>` parses the book first, and that removes
-    the Evidence objects are matched on. Every object then gets a new id. If you
-    hold on to ids, use `--scope extraction`.
+!!! note "When every id in a book ends"
+    Ids last as long as the book's parsed text and its chapters stay the same. A
+    full ingest parses the book again, and when that gives exactly the text and
+    chapters the book already has, ids are kept as above. When either comes out
+    different, as it can after a booksmart upgrade, the Evidence that objects
+    are matched on is removed and every object gets a new id. If you hold on to
+    ids, `--scope extraction` never parses the book.
 
-    That only helps a book that has Evidence already. The first extraction that
-    gives a book its Evidence has nothing to match, so it ends every id too.
+    The first extraction that gives a book its Evidence has nothing to match, so
+    it ends every id too.
 
 ## The decisions behind this
 
@@ -111,3 +115,5 @@ show` counts how many objects were kept, added and removed.
   Evidence is a quote booksmart locates itself.
 - [ADR 0007](https://github.com/dworznik/booksmart/blob/main/docs/adr/0007-a-knowledge-object-is-the-same-one-while-its-evidence-overlaps.md):
   a knowledge object is the same one while its Evidence overlaps.
+- [ADR 0008](https://github.com/dworznik/booksmart/blob/main/docs/adr/0008-a-re-parse-that-changes-nothing-keeps-evidence.md):
+  a re-parse that changes nothing keeps Evidence.
