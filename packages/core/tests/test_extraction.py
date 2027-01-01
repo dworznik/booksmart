@@ -5,8 +5,8 @@ import json
 import pytest
 
 from booksmart_core.extraction import (
+    EXTRACTION_SYSTEM_PROMPT,
     KNOWLEDGE_OBJECT_TYPES,
-    REQUIRED_FIELDS,
     ExtractionError,
     chapter_body,
     parse_extraction_response,
@@ -18,9 +18,6 @@ VALID_ITEM = {
     "content": "Interfaces should be narrow: a small surface over powerful machinery.",
     "summary": "Prefer deep modules.",
     "confidence": 0.9,
-    "section_index": 0,
-    "page": 4,
-    "paragraph": 2,
     "quotes": ["A small surface over powerful machinery."],
 }
 
@@ -39,9 +36,7 @@ class TestParseExtractionResponse:
         assert extracted.type == "Principle"
         assert extracted.title == "Deep modules"
         assert extracted.confidence == 0.9
-        assert extracted.section_index == 0
-        assert extracted.page == 4
-        assert extracted.paragraph == 2
+        assert extracted.quotes == ("A small surface over powerful machinery.",)
 
     def test_strips_markdown_code_fences(self) -> None:
         fenced = "```json\n" + as_json([VALID_ITEM]) + "\n```"
@@ -106,15 +101,19 @@ class TestParseExtractionResponse:
         with pytest.raises(ExtractionError):
             parse_extraction_response("the model rambled instead of emitting JSON")
 
-    def test_optional_fields_default_to_none(self) -> None:
-        item = {k: v for k, v in VALID_ITEM.items() if k in REQUIRED_FIELDS}
+    @pytest.mark.parametrize("value", [1, None, "the second"])
+    def test_a_place_the_model_was_not_asked_for_is_ignored(self, value: object) -> None:
+        item = dict(VALID_ITEM, section_index=value, page=value, paragraph=value)
 
-        objects, _ = parse_extraction_response(as_json([item]))
-        extracted = objects[0]
+        assert parse_extraction_response(as_json([item])) == parse_extraction_response(
+            as_json([VALID_ITEM])
+        )
 
-        assert extracted.section_index is None
-        assert extracted.page is None
-        assert extracted.paragraph is None
+
+class TestExtractionPrompt:
+    @pytest.mark.parametrize("word", ["section", "page", "paragraph"])
+    def test_it_does_not_ask_for_a_place(self, word: str) -> None:
+        assert word not in EXTRACTION_SYSTEM_PROMPT.lower()
 
 
 class TestChapterBody:

@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from booksmart_core.extraction import EXTRACTION_SYSTEM_PROMPT
 from booksmart_core.fakes import FakeLLMProvider
 from booksmart_core.llm import LLMProvider
-from booksmart_core.models import Base, Book, EvidenceSpan, KnowledgeObject
+from booksmart_core.models import Base, Book, Chapter, EvidenceSpan, KnowledgeObject, Section
 from booksmart_core.parsing import ExtractorReport, ParseResult
 from booksmart_core.stages import StageReport, run_extraction, run_parse, run_structure
 from booksmart_core.storage import BookStorage
@@ -47,9 +47,6 @@ def element(title: str, *quotes: str) -> dict[str, object]:
         "content": f"All about {title}.",
         "summary": f"{title}, in short.",
         "confidence": 0.9,
-        "section_index": None,
-        "page": None,
-        "paragraph": None,
         "quotes": list(quotes),
     }
 
@@ -101,6 +98,24 @@ class Shelf:
                 row.title: [markdown[s.start_char : s.end_char] for s in row.evidence]
                 for row in session.scalars(
                     select(KnowledgeObject).where(KnowledgeObject.book_id == self.book_id)
+                )
+            }
+
+    def origins(self) -> dict[str, tuple[str | None, str | None, str]]:
+        """Each object's title, with its chapter's title, its section's, and its
+        source location."""
+        with self.session_factory() as session:
+            return {
+                title: (chapter, section, location)
+                for title, chapter, section, location in session.execute(
+                    select(
+                        KnowledgeObject.title,
+                        Chapter.title,
+                        Section.title,
+                        KnowledgeObject.source_location,
+                    )
+                    .outerjoin(Chapter, KnowledgeObject.chapter_id == Chapter.id)
+                    .outerjoin(Section, KnowledgeObject.section_id == Section.id)
                 )
             }
 
@@ -290,6 +305,124 @@ class TestQuotesThatAreNotLocated:
         shelf.extract(stub_llm)
 
         assert shelf.evidence() == {"Pull": ["The moon pulls"]}
+
+
+SECTIONED = """\
+# Tides
+
+The sea is never still.
+
+## Spring
+
+The sun and moon line up.
+
+## Neap
+
+The sun and moon disagree.
+
+# Harbours
+
+## Silt
+
+A harbour silts up when nobody dredges it.
+"""
+
+
+class TestAnObjectsSectionIsWhereItsEvidenceIs:
+    def test_a_span_inside_a_section_names_that_section(
+        self, shelf: Shelf, stub_llm: StubLLMProvider
+    ) -> None:
+        shelf.hold(SECTIONED)
+        answer(
+            stub_llm,
+            [element("Aligned", "The sun and moon line up.")],
+            [element("Silting", HARBOUR)],
+        )
+
+        shelf.extract(stub_llm)
+
+        assert shelf.origins() == {
+            "Aligned": ("Tides", "Spring", "chapter 1: Tides > Spring"),
+            "Silting": ("Harbours", "Silt", "chapter 2: Harbours > Silt"),
+        }
+
+    def test_a_span_before_the_first_section_names_the_chapter_only(
+        self, shelf: Shelf, stub_llm: StubLLMProvider
+    ) -> None:
+        shelf.hold(SECTIONED)
+        answer(stub_llm, [element("Restless", "The sea is never still.")])
+
+        shelf.extract(stub_llm)
+
+        assert shelf.origins() == {"Restless": ("Tides", None, "chapter 1: Tides")}
+
+    def test_the_earlier_of_two_sections_wins_whatever_order_they_were_quoted_in(
+        self, shelf: Shelf, stub_llm: StubLLMProvider
+    ) -> None:
+        shelf.hold(SECTIONED)
+        answer(
+            stub_llm,
+            [element("Both", "The sun and moon disagree.", "The sun and moon line up.")],
+        )
+
+        shelf.extract(stub_llm)
+
+        assert shelf.origins() == {"Both": ("Tides", "Spring", "chapter 1: Tides > Spring")}
+
+    def test_an_unlocated_object_names_its_chapter_and_no_section(
+        self, shelf: Shelf, stub_llm: StubLLMProvider
+    ) -> None:
+        shelf.hold(SECTIONED)
+        answer(stub_llm, [element("Drift", "Continents wander freely.")])
+
+        shelf.extract(stub_llm)
+
+        assert shelf.unlocated() == {"Drift"}
+        assert shelf.origins() == {"Drift": ("Tides", None, "chapter 1: Tides")}
+
+    def test_a_quoted_heading_is_in_the_section_it_opens(
+        self, shelf: Shelf, stub_llm: StubLLMProvider
+    ) -> None:
+        shelf.hold(SECTIONED)
+        answer(stub_llm, [element("Heading", "## Neap")])
+
+        shelf.extract(stub_llm)
+
+        assert shelf.origins() == {"Heading": ("Tides", "Neap", "chapter 1: Tides > Neap")}
+
+    @pytest.mark.parametrize("separator", ["\r\n", "\u2028", "\x0c"])
+    def test_sections_are_found_past_other_line_separators(
+        self, shelf: Shelf, stub_llm: StubLLMProvider, separator: str
+    ) -> None:
+        shelf.hold(SECTIONED.replace("\n", separator))
+        answer(
+            stub_llm,
+            [element("Aligned", "The sun and moon line up.")],
+            [element("Silting", HARBOUR)],
+        )
+
+        shelf.extract(stub_llm)
+
+        assert {title: section for title, (_, section, _) in shelf.origins().items()} == {
+            "Aligned": "Spring",
+            "Silting": "Silt",
+        }
+
+    def test_what_the_model_says_about_the_place_is_ignored(
+        self, shelf: Shelf, stub_llm: StubLLMProvider
+    ) -> None:
+        """A model that answers the older prompt costs nothing and decides nothing."""
+        shelf.hold(SECTIONED)
+        guess = {"section_index": 1, "page": 4, "paragraph": "the second"}
+        answer(stub_llm, [element("Aligned", "The sun and moon line up.") | guess])
+
+        report = shelf.extract(stub_llm)
+
+        assert shelf.origins() == {"Aligned": ("Tides", "Spring", "chapter 1: Tides > Spring")}
+        assert not any("dropped" in line for line in report.log_lines)
+        with shelf.session_factory() as session:
+            row = session.scalars(select(KnowledgeObject)).one()
+            assert (row.page, row.paragraph) == (None, None)
 
 
 class TestTheStageReport:

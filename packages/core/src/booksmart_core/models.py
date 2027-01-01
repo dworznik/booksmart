@@ -142,6 +142,8 @@ class KnowledgeObject(Base):
     confidence: Mapped[float]
 
     edition: Mapped[str | None]
+    # No longer written: an object is placed by its Evidence (ADR 0006). Objects
+    # extracted before that may still hold what the model said.
     page: Mapped[int | None]
     paragraph: Mapped[int | None]
     extraction_model: Mapped[str]

@@ -21,10 +21,7 @@ CHAPTER_ONE_OBJECTS = [
         "content": "Interfaces should be narrow.",
         "summary": "Prefer deep modules.",
         "confidence": 0.9,
-        "section_index": 0,
-        "page": 4,
-        "paragraph": 2,
-        "quotes": ["Body text explaining the idea"],
+        "quotes": ["Deep Modules"],
     },
     {
         "type": "Definition",
@@ -32,9 +29,6 @@ CHAPTER_ONE_OBJECTS = [
         "content": "A module whose interface is complex relative to its functionality.",
         "summary": "Interface cost outweighs functionality.",
         "confidence": 0.75,
-        "section_index": None,
-        "page": None,
-        "paragraph": None,
         "quotes": ["Body text explaining the idea"],
     },
 ]
@@ -46,9 +40,6 @@ CHAPTER_TWO_OBJECTS = [
         "content": "A simple change requires edits in many places.",
         "summary": "Symptom of complexity.",
         "confidence": 0.8,
-        "section_index": 0,
-        "page": 11,
-        "paragraph": 1,
         "quotes": ["Body text explaining the idea"],
     },
 ]
@@ -86,8 +77,8 @@ class TestKnowledgeExtractionStage:
         assert principle["chapter_id"] == chapters[0]["id"]
         assert principle["section_id"] == chapters[0]["sections"][0]["id"]  # type: ignore[index]
         assert principle["edition"] == "2nd"  # frozen at extraction time
-        assert principle["page"] == 4
-        assert principle["paragraph"] == 2
+        assert principle["page"] is None
+        assert principle["paragraph"] is None
         assert principle["extraction_model"] == "stub-llm-1"
         assert principle["extraction_prompt_version"] == "3"
         assert "Chapter One: Modules" in str(principle["source_location"])
@@ -226,29 +217,6 @@ class TestKnowledgeExtractionStage:
             encoding="utf-8"
         )
         assert "no chapters detected" in log
-
-    def test_out_of_range_section_index_keeps_chapter_link_only(
-        self,
-        session_factory: sessionmaker[Session],
-        settings: Settings,
-        storage: BookStorage,
-        stub_llm: StubLLMProvider,
-    ) -> None:
-        book_id = register_book_with_hints(session_factory, storage)
-        rogue = dict(CHAPTER_ONE_OBJECTS[0], section_index=7)
-        stub_llm.queue(EXTRACTION_SYSTEM_PROMPT, json.dumps([rogue]), "[]")
-
-        run = ingest(session_factory, settings, book_id)
-
-        assert run["status"] == "succeeded"
-        objects = knowledge_objects(session_factory, book_id)
-        assert len(objects) == 1
-        assert objects[0]["chapter_id"] is not None
-        assert objects[0]["section_id"] is None
-        log = (Path(settings.storage_root) / "logs" / f"{run['id']}.log").read_text(
-            encoding="utf-8"
-        )
-        assert "out of range" in log
 
     def test_stage_is_visible_in_run_log(
         self,
