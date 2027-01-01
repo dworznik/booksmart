@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Literal, TypeVar
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from booksmart_core.errors import StagePreconditionError
@@ -36,6 +36,7 @@ from booksmart_core.extraction import (
     parse_extraction_response,
     section_at,
 )
+from booksmart_core.identity import StoredObject, Stretch, match_objects
 from booksmart_core.llm import (
     EmbeddingProvider,
     EmbeddingResponse,
@@ -321,6 +322,32 @@ def _locate_evidence(
     return sorted(found, key=lambda span: (span.start_char, span.end_char)), refusals
 
 
+def _stored_objects(session: Session, book: Book) -> dict[uuid.UUID, list[StoredObject]]:
+    """The book's knowledge objects that have Evidence, by the chapter it is in.
+
+    Read as columns: the rows are about to be deleted, and some of their ids
+    used again."""
+    evidence: dict[tuple[uuid.UUID, uuid.UUID, datetime], list[Stretch]] = {}
+    for chapter_id, object_id, created_at, start_char, end_char in session.execute(
+        select(
+            EvidenceSpan.chapter_id,
+            KnowledgeObject.id,
+            KnowledgeObject.created_at,
+            EvidenceSpan.start_char,
+            EvidenceSpan.end_char,
+        )
+        .join(KnowledgeObject, EvidenceSpan.knowledge_object_id == KnowledgeObject.id)
+        .where(KnowledgeObject.book_id == book.id)
+    ):
+        evidence.setdefault((chapter_id, object_id, created_at), []).append((start_char, end_char))
+    stored: dict[uuid.UUID, list[StoredObject]] = {}
+    for (chapter_id, object_id, created_at), spans in evidence.items():
+        stored.setdefault(chapter_id, []).append(
+            StoredObject(object_id, created_at, tuple(spans))
+        )
+    return stored
+
+
 def run_extraction(
     session: Session, book_id: uuid.UUID, *, llm: LLMProvider, storage: BookStorage
 ) -> StageReport:
@@ -332,12 +359,25 @@ def run_extraction(
     found is stored all the same, marked Unlocated. Its section is the one its
     first span falls in, and an Unlocated object names none. No quote reaches the log or
     the database: one that was found is offsets, and one that was not may be
-    words the book never said."""
+    words the book never said.
+
+    An object whose Evidence overlaps that of one the book already had is that
+    object: it is stored under that id and creation time, with everything else
+    new (ADR 0007). Every other object gets an id of its own."""
     builder = _ReportBuilder("extraction")
     book = _load_book(session, book_id)
     markdown = _read_parsed_markdown(book, storage)
     builder.log("extraction: extracting knowledge objects")
     chapters = _book_chapters(session, book)
+    objects_before = (
+        session.scalar(
+            select(func.count())
+            .select_from(KnowledgeObject)
+            .where(KnowledgeObject.book_id == book.id)
+        )
+        or 0
+    )
+    stored = _stored_objects(session, book)
     session.execute(delete(KnowledgeObject).where(KnowledgeObject.book_id == book.id))
     builder.counts.update(
         knowledge_objects=0,
@@ -345,6 +385,7 @@ def run_extraction(
         objects_unlocated=0,
         quotes_not_found=0,
         quotes_ambiguous=0,
+        objects_kept=0,
     )
     if not chapters:
         builder.log("extraction: no chapters detected; nothing to extract")
@@ -360,6 +401,7 @@ def run_extraction(
         )
         for reason in dropped:
             builder.log(f"extraction: chapter {chapter.position + 1} dropped element — {reason}")
+        objects: list[KnowledgeObject] = []
         for extracted in extracted_objects:
             spans, refusals = _locate_evidence(body, extracted.quotes)
             section = section_at(chapter, body, spans[0].start_char) if spans else None
@@ -378,7 +420,7 @@ def run_extraction(
                 )
             builder.counts["knowledge_objects"] += 1
             builder.counts["objects_located" if spans else "objects_unlocated"] += 1
-            session.add(
+            objects.append(
                 KnowledgeObject(
                     book_id=book.id,
                     chapter_id=chapter.id,
@@ -404,9 +446,25 @@ def run_extraction(
                     ],
                 )
             )
+        matches = match_objects(
+            stored.get(chapter.id, []),
+            [[(s.start_char, s.end_char) for s in obj.evidence] for obj in objects],
+        )
+        for obj, match in zip(objects, matches, strict=True):
+            if match is not None:
+                obj.id = match.id
+                obj.created_at = match.created_at
+                builder.counts["objects_kept"] += 1
+        session.add_all(objects)
+    builder.counts["objects_added"] = (
+        builder.counts["knowledge_objects"] - builder.counts["objects_kept"]
+    )
+    builder.counts["objects_removed"] = objects_before - builder.counts["objects_kept"]
     builder.log(
         f"extraction: {builder.counts['knowledge_objects']} knowledge objects from "
-        f"{len(chapters)} chapters, {builder.counts['objects_unlocated']} Unlocated "
+        f"{len(chapters)} chapters, {builder.counts['objects_unlocated']} Unlocated, "
+        f"{builder.counts['objects_kept']} kept, {builder.counts['objects_added']} added, "
+        f"{builder.counts['objects_removed']} removed "
         f"(prompt v{EXTRACTION_PROMPT_VERSION})"
     )
     session.commit()

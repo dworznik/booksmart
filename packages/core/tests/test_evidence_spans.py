@@ -449,6 +449,9 @@ class TestTheStageReport:
             "objects_unlocated": 2,
             "quotes_not_found": 2,
             "quotes_ambiguous": 1,
+            "objects_kept": 0,
+            "objects_added": 4,
+            "objects_removed": 0,
         }
 
     def test_the_model_is_called_once_per_chapter_whatever_was_located(

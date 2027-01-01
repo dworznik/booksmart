@@ -1,13 +1,12 @@
 # A knowledge object is the same one while its Evidence overlaps
 
-The extraction Stage replaces a book's knowledge objects wholesale, each under
-a fresh random id, so anything that held an id is orphaned by the next
+The extraction Stage replaced a book's knowledge objects wholesale, each under
+a fresh random id, so anything that held an id was orphaned by the next
 extraction. Once an object has Evidence (ADR 0006) there is something to
 recognise it by.
 
-When a book is extracted again, a new object will be the same one as the old
-object whose Evidence overlaps its own, and it will be stored under that
-object's id. This is decided and not yet built.
+When a book is extracted again, a new object is the same one as the old object
+whose Evidence overlaps its own, and it is stored under that object's id.
 
 **Identity rests on Evidence and on nothing else.** Two objects of the same
 book match when their Evidence shares at least one character in the same
@@ -19,7 +18,8 @@ order does not choose either: the one created first wins, then the lower id, so
 the same inputs always give the same match.
 
 **The id is carried, not computed.** It stays a random UUID. A matched object's
-row is rewritten under its id with the new type, title, content and Evidence.
+row is rewritten under its id with the new type, title, content and Evidence,
+and keeps the time it was created, which the rule above reads.
 An old object with no match is deleted, and a new object with no match gets a
 new id.
 

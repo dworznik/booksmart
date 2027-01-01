@@ -11,13 +11,20 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import cast
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, load_only, selectinload
 
 from booksmart_core.evidence_state import EvidenceState, evidence_state
 from booksmart_core.extraction import KNOWLEDGE_OBJECT_TYPES
 from booksmart_core.llm import build_embedding_provider
-from booksmart_core.models import Book, BookProfile, Chapter, KnowledgeObject, Run
+from booksmart_core.models import (
+    Book,
+    BookProfile,
+    Chapter,
+    EvidenceSpan,
+    KnowledgeObject,
+    Run,
+)
 from booksmart_core.search import SearchMode, SearchResults
 from booksmart_core.search import search as core_search
 from booksmart_core.sparse import build_sparse_embedding_provider
@@ -145,7 +152,12 @@ def get_run(runtime: Runtime, run_id: uuid.UUID) -> Run:
 def list_knowledge(
     runtime: Runtime, book_id: uuid.UUID, type_filter: str | None = None
 ) -> list[KnowledgeObject]:
-    """A book's knowledge objects (the old GET /books/{id}/knowledge-objects)."""
+    """A book's knowledge objects (the old GET /books/{id}/knowledge-objects),
+    in book order.
+
+    Not in the order they were created: one that an extraction kept is older
+    than the ones it added, wherever in the book they are (ADR 0007). Creation
+    decides only among objects that nothing places."""
     if type_filter is not None and type_filter not in KNOWLEDGE_OBJECT_TYPES:
         raise CliError(
             f"Unknown knowledge type {type_filter!r}; expected one of "
@@ -153,10 +165,22 @@ def list_knowledge(
         )
     with runtime.session_factory() as session:
         _require_book(session, book_id)
+        starts = (
+            select(EvidenceSpan.knowledge_object_id, func.min(EvidenceSpan.start_char).label("at"))
+            .group_by(EvidenceSpan.knowledge_object_id)
+            .subquery()
+        )
         query = (
             select(KnowledgeObject)
+            .outerjoin(Chapter, KnowledgeObject.chapter_id == Chapter.id)
+            .outerjoin(starts, starts.c.knowledge_object_id == KnowledgeObject.id)
             .where(KnowledgeObject.book_id == book_id)
-            .order_by(KnowledgeObject.created_at, KnowledgeObject.id)
+            .order_by(
+                Chapter.position.nulls_last(),
+                starts.c.at.nulls_last(),
+                KnowledgeObject.created_at,
+                KnowledgeObject.id,
+            )
         )
         if type_filter is not None:
             query = query.where(KnowledgeObject.type == type_filter)
