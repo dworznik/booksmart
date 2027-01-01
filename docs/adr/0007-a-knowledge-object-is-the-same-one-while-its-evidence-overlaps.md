@@ -13,7 +13,10 @@ object's id. This is decided and not yet built.
 book match when their Evidence shares at least one character in the same
 chapter, measured over all of an object's spans together. Type, title and
 content play no part. Each old object matches at most one new object, greatest
-overlap first, and a tie goes to the earlier object in book order.
+overlap first, and a tie goes to the earlier object in book order. Two old
+objects may rest on identical Evidence (ADR 0006 allows it), and then book
+order does not choose either: the one created first wins, then the lower id, so
+the same inputs always give the same match.
 
 **The id is carried, not computed.** It stays a random UUID. A matched object's
 row is rewritten under its id with the new type, title, content and Evidence.
