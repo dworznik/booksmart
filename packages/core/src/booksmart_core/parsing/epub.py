@@ -493,9 +493,7 @@ def _blocks_of(
         if text.strip():
             blocks.append(Block(kind="paragraph", text=_tidy(text)))
 
-    def open_before(element: Element) -> None:
-        """The heading declared to go in front of this element, if one is."""
-        point = before.get(id(element))
+    def open_declared(point: NavPoint | None) -> None:
         if point is not None:
             flush()
             blocks.append(Block(kind="heading", text=point.title, level=point.level))
@@ -515,8 +513,10 @@ def _blocks_of(
                 flush()
                 # In front of the fence and never inside it (ADR 0003). Dropping
                 # them instead would lose a chapter to the listing that opens it.
+                # A title set inside the listing is said twice, which is the
+                # cheaper way to be wrong.
                 for part in (child, *child.descendants()):
-                    open_before(part)
+                    open_declared(titles.get(id(part)) or before.get(id(part)))
                 body = _code_body(child, rule)
                 if body.strip():
                     fired[rule.name] = fired.get(rule.name, 0) + 1
@@ -542,7 +542,7 @@ def _blocks_of(
                     )
                 )
                 continue
-            open_before(child)
+            open_declared(before.get(id(child)))
             level = HEADINGS.get(child.tag)
             if level is not None:
                 flush()
@@ -1040,11 +1040,12 @@ class EpubExtractor:
         if fired:
             if not code_shaped:
                 return ()
-            return (
+            reason = (
                 f"only listings indented in their own text were fenced; {code_shaped} prose "
                 f"line(s) are code-shaped without that evidence, so fencing them would be a "
-                f"guess",
+                f"guess"
             )
+            return (reason,)
         return (
             f"no code rule matched any spine document; {code_shaped} prose line(s) are "
             f"code-shaped, so any fence here would be a guess",

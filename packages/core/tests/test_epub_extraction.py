@@ -782,10 +782,11 @@ class TestAListingIndentedInItsOwnText:
 
         markdown, report = extract(path)
 
-        assert fence_bodies(markdown) == [
+        (body,) = fence_bodies(markdown)
+        assert body == (
             "   static String join(\n     int left,\n     int right\n   ) {\n"
             "     return left + SEPARATOR + right;\n   }"
-        ]
+        )
         assert report.rule_counts == {"p:indented-br": 1}  # type: ignore[attr-defined]
         assert report.declines == ()  # type: ignore[attr-defined]
 
@@ -856,6 +857,10 @@ class TestAListingIndentedInItsOwnText:
         [
             pytest.param('<p id="c2">f(x) {<br/>     y;<br/>   }</p>', id="on the paragraph"),
             pytest.param('<p><a id="c2"></a>f(x) {<br/>     y;<br/>   }</p>', id="inside it"),
+            pytest.param(
+                '<p><span id="c2">Worked Example</span><br/>f(x) {<br/>     y;<br/>   }</p>',
+                id="with its title as the first line",
+            ),
         ],
     )
     def test_a_chapter_declared_at_a_listing_keeps_its_heading(
@@ -871,7 +876,8 @@ class TestAListingIndentedInItsOwnText:
         markdown, _ = extract(path)
 
         assert heading_lines(markdown) == ["# Opening", "# Worked Example"]
-        assert "# Worked Example\n\n```\nf(x) {\n     y;\n   }\n```" in markdown
+        assert "# Worked Example\n\n```\n" in markdown
+        assert fence_bodies(markdown)[0].endswith("f(x) {\n     y;\n   }")
 
 
 class TestNoChapterBoundaryFallsInsideAFence:
