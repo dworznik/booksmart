@@ -22,7 +22,13 @@ from sqlalchemy.orm import Session, sessionmaker
 from booksmart_core import MIGRATIONS_PATH
 from booksmart_core.config import Settings
 from booksmart_core.errors import OutputBudgetError, ProviderResponseError
-from booksmart_core.llm import AnthropicProvider, GeminiProvider, LLMError, OpenAIProvider
+from booksmart_core.llm import (
+    AnthropicProvider,
+    GeminiProvider,
+    LLMError,
+    LLMProvider,
+    OpenAIProvider,
+)
 from booksmart_core.models import BookProfile, Run, RunStage
 from booksmart_core.parsing import build_default_router
 from booksmart_core.runner import execute_run
@@ -86,6 +92,13 @@ def anthropic_message(*texts: str, stop_reason: str = "end_turn") -> Any:
         content=[SimpleNamespace(type="text", text=text) for text in texts],
         usage=SimpleNamespace(input_tokens=1200, output_tokens=20000),
     )
+
+
+def ran_out(provider: LLMProvider) -> OutputBudgetError:
+    """The error ``provider`` raises for the one answer it was given."""
+    with pytest.raises(OutputBudgetError) as excinfo:
+        provider.complete("Extract.")
+    return excinfo.value
 
 
 # What the compatible endpoint sent when a thinking model was starved, as
@@ -166,12 +179,11 @@ class TestTheErrorCarriesWhatTheCallCost:
             ),
         )
 
-        with pytest.raises(OutputBudgetError) as excinfo:
-            provider.complete("Extract.")
+        error = ran_out(provider)
 
-        assert excinfo.value.input_tokens == 900
-        assert excinfo.value.output_tokens == 65536
-        assert excinfo.value.thinking_tokens == 65536
+        assert error.input_tokens == 900
+        assert error.output_tokens == 65536
+        assert error.thinking_tokens == 65536
 
     def test_gemini_thinking_is_the_output_that_was_not_answer(self) -> None:
         provider = GeminiProvider(
@@ -187,11 +199,10 @@ class TestTheErrorCarriesWhatTheCallCost:
             ),
         )
 
-        with pytest.raises(OutputBudgetError) as excinfo:
-            provider.complete("Extract.")
+        error = ran_out(provider)
 
-        assert excinfo.value.output_tokens == 65536
-        assert excinfo.value.thinking_tokens == 65000
+        assert error.output_tokens == 65536
+        assert error.thinking_tokens == 65000
 
     def test_gemini_without_a_total_does_not_guess_at_the_thinking(self) -> None:
         provider = GeminiProvider(
@@ -207,11 +218,10 @@ class TestTheErrorCarriesWhatTheCallCost:
             ),
         )
 
-        with pytest.raises(OutputBudgetError) as excinfo:
-            provider.complete("Extract.")
+        error = ran_out(provider)
 
-        assert excinfo.value.output_tokens == 536
-        assert excinfo.value.thinking_tokens is None
+        assert error.output_tokens == 536
+        assert error.thinking_tokens is None
 
     def test_openai_reads_the_reasoning_tokens_it_is_told(self) -> None:
         provider = OpenAIProvider(
@@ -230,12 +240,11 @@ class TestTheErrorCarriesWhatTheCallCost:
             ),
         )
 
-        with pytest.raises(OutputBudgetError) as excinfo:
-            provider.complete("Extract.")
+        error = ran_out(provider)
 
-        assert excinfo.value.input_tokens == 850
-        assert excinfo.value.output_tokens == 128000
-        assert excinfo.value.thinking_tokens == 127000
+        assert error.input_tokens == 850
+        assert error.output_tokens == 128000
+        assert error.thinking_tokens == 127000
 
     def test_openai_without_token_details_does_not_know_the_thinking(self) -> None:
         provider = OpenAIProvider(
@@ -254,10 +263,9 @@ class TestTheErrorCarriesWhatTheCallCost:
             ),
         )
 
-        with pytest.raises(OutputBudgetError) as excinfo:
-            provider.complete("Extract.")
+        error = ran_out(provider)
 
-        assert excinfo.value.thinking_tokens is None
+        assert error.thinking_tokens is None
 
     def test_anthropic_reports_its_usage_and_no_thinking(self) -> None:
         provider = AnthropicProvider(
@@ -265,12 +273,11 @@ class TestTheErrorCarriesWhatTheCallCost:
             client=message_client(anthropic_message(CUT_OFF, stop_reason="max_tokens")),
         )
 
-        with pytest.raises(OutputBudgetError) as excinfo:
-            provider.complete("Extract.")
+        error = ran_out(provider)
 
-        assert excinfo.value.input_tokens == 1200
-        assert excinfo.value.output_tokens == 20000
-        assert excinfo.value.thinking_tokens is None
+        assert error.input_tokens == 1200
+        assert error.output_tokens == 20000
+        assert error.thinking_tokens is None
 
     def test_a_provider_that_reported_no_usage_leaves_the_cost_unknown(self) -> None:
         provider = OpenAIProvider(
@@ -278,11 +285,10 @@ class TestTheErrorCarriesWhatTheCallCost:
             client=chat_client(chat_completion(CUT_OFF, finish_reason="length")),
         )
 
-        with pytest.raises(OutputBudgetError) as excinfo:
-            provider.complete("Extract.")
+        error = ran_out(provider)
 
-        assert excinfo.value.input_tokens is None
-        assert excinfo.value.output_tokens is None
+        assert error.input_tokens is None
+        assert error.output_tokens is None
 
 
 class TestTheMessageSaysWhatToDo:
@@ -296,10 +302,9 @@ class TestTheMessageSaysWhatToDo:
             ),
         )
 
-        with pytest.raises(OutputBudgetError) as excinfo:
-            provider.complete("Extract.")
+        error = ran_out(provider)
 
-        message = str(excinfo.value)
+        message = str(error)
         assert "gemini-helium" in message
         assert "65536 output tokens" in message
         assert "65536 of which went to thinking" in message
@@ -312,10 +317,9 @@ class TestTheMessageSaysWhatToDo:
             client=chat_client(chat_completion(CUT_OFF, finish_reason="length")),
         )
 
-        with pytest.raises(OutputBudgetError) as excinfo:
-            provider.complete("Extract.")
+        error = ran_out(provider)
 
-        message = str(excinfo.value)
+        message = str(error)
         assert "gpt-5.5" in message
         assert "128000 output tokens" in message
         assert "thinking" not in message
@@ -328,10 +332,9 @@ class TestTheMessageSaysWhatToDo:
             client=message_client(anthropic_message(CUT_OFF, stop_reason="max_tokens")),
         )
 
-        with pytest.raises(OutputBudgetError) as excinfo:
-            provider.complete("Extract.")
+        error = ran_out(provider)
 
-        message = str(excinfo.value)
+        message = str(error)
         assert "claude-opus-4-8" in message
         assert "20000 output tokens" in message
         assert "llm_reasoning_effort" not in message
@@ -598,6 +601,26 @@ class TestNothingOfACutOffAnswerIsStored:
         execute_run(
             session_factory, settings.storage_root, uuid.UUID(book_id), "extraction", llm=llm
         )
+
+        assert knowledge_objects(session_factory, book_id) == before
+
+    def test_a_runner_with_a_session_per_stage_keeps_them_too(
+        self,
+        session_factory: sessionmaker[Session],
+        settings: Settings,
+        storage: BookStorage,
+        stub_llm: StubLLMProvider,
+    ) -> None:
+        """Nothing here depends on the in-repo Runner's rollback: the Stage
+        never committed, so a session that is simply closed keeps nothing."""
+        book_id = register_book_with_hints(session_factory, storage)
+        prime_extraction(stub_llm)
+        ingest(session_factory, settings, book_id)
+        before = knowledge_objects(session_factory, book_id)
+        llm = gemini(answered(json.dumps(CHAPTER_ONE_OBJECTS[:1])), cut_off())
+
+        with session_factory() as session, pytest.raises(OutputBudgetError):
+            run_extraction(session, uuid.UUID(book_id), llm=llm, storage=storage)
 
         assert knowledge_objects(session_factory, book_id) == before
 

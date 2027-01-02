@@ -22,7 +22,7 @@ Runner reads it with ``failed_stage_report``.
 
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Literal, TypeVar
 
@@ -181,16 +181,7 @@ class _ReportBuilder:
         """The report of a Stage that is about to raise: its spend, its log and
         its clock. No counts, because what they count is about to be rolled
         back."""
-        return StageReport(
-            stage=self.stage,
-            log_lines=tuple(self._log_lines),
-            input_tokens=self.input_tokens,
-            output_tokens=self.output_tokens,
-            embedding_tokens=self.embedding_tokens,
-            started_at=self.started_at,
-            finished_at=datetime.now(UTC),
-            failed=True,
-        )
+        return replace(self.finish(), counts={}, failed=True)
 
 
 def _load_book(session: Session, book_id: uuid.UUID) -> Book:
