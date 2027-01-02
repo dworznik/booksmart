@@ -90,11 +90,18 @@ def recipe_of(model: str, parameters: object) -> str:
         raise ProviderConfigError(
             f"cannot pin the sparse recipe for {model!r}: the model exposes no "
             f"{', '.join(missing)}. Only BM25-family models can be locked against "
-            f"their parameters (ADR 0003); a model without them would lock the "
+            f"their parameters (ADR 0004); a model without them would lock the "
             f"collection to a name that does not identify its weighting"
         )
     parts = [f"{name}={getattr(parameters, name)}" for name in BM25_RECIPE_PARAMETERS]
     return f"{model}({','.join(parts)})"
+
+
+def model_of_recipe(recipe: str) -> str:
+    """The model name in a recipe ``recipe_of`` built, which is the part of it
+    that ``sparse_model`` takes. A consumer's own provider may write its recipe
+    some other way; one with no parameters in brackets comes back whole."""
+    return recipe.rsplit("(", 1)[0]
 
 
 class FastEmbedBM25Provider:

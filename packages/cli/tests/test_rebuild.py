@@ -5,6 +5,7 @@ changed configuration: the collection is locked to the name, so a new name is a
 real refusal and a real way out of it.
 """
 
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -83,6 +84,54 @@ def test_a_rebuild_ends_the_refusal_after_a_changed_configuration(
     for book_id in books:
         assert book_id in result.stdout
         assert finds(invoke, book_id)
+
+
+@pytest.mark.parametrize("command", ["search", "ingest"])
+@pytest.mark.parametrize("way_out", ["set it back", "rebuild"])
+@pytest.mark.parametrize("setting", ["embedding_model", "sparse_model"])
+def test_following_either_way_out_a_refusal_names_ends_it(
+    setting: str,
+    way_out: str,
+    command: str,
+    invoke: Invoke,
+    ingested: Callable[[str], str],
+) -> None:
+    book_id = ingested("First")
+    refusable = {
+        "search": ("search", book_id, "deterministic summary"),
+        "ingest": ("ingest", book_id, "--scope", "embeddings"),
+    }[command]
+    assert invoke("config", "set", setting, "fake-other-9").exit_code == 0
+
+    refused = invoke(*refusable)
+
+    assert refused.exit_code != 0
+    message = refused.stdout + refused.stderr
+    if way_out == "set it back":
+        # Only what the message says: the setting and the value, as quoted there.
+        named = re.search(r"set `(\w+)` back to '([^']+)'", message)
+        assert named is not None, message
+        follow = invoke("config", "set", *named.groups())
+    else:
+        assert "`booksmart rebuild`" in message
+        follow = invoke("rebuild", "--yes")
+    assert follow.exit_code == 0, follow.stdout + follow.stderr
+
+    result = invoke(*refusable)
+    assert result.exit_code == 0, result.stdout + result.stderr
+
+
+def test_the_way_back_names_a_model_whose_own_name_has_brackets(
+    invoke: Invoke, ingested: Callable[[str], str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The recipe puts its parameters in brackets too; only those come off.
+    monkeypatch.setenv("BOOKSMART_SPARSE_MODEL", "fake-sparse(small)")
+    book_id = ingested("First")
+    monkeypatch.setenv("BOOKSMART_SPARSE_MODEL", "fake-other-9")
+
+    refused = invoke("search", book_id, "deterministic summary")
+
+    assert "set `sparse_model` back to 'fake-sparse(small)'," in refused.stderr
 
 
 def test_the_question_shows_both_locks_and_the_book_count_before_dropping_anything(

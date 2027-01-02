@@ -21,6 +21,7 @@ from booksmart_core.search import SearchHit, search
 from booksmart_core.vectors import RecordType, VectorRecord, VectorStore
 
 from .conftest import QUERY_VECTOR, QueryEmbedder, store_book
+from .test_vector_store import assert_names_the_rebuild
 
 SPARSE_MODEL = "stub-sparse-1"
 
@@ -321,8 +322,9 @@ class TestModelLock:
                 search(session, store, embedder, "deep modules", mode="dense")
 
         message = str(excinfo.value)
-        assert "embed-a" in message
+        assert "`embedding_model` back to 'embed-a'" in message
         assert "stub-embed-1" in message
+        assert_names_the_rebuild(message)
         # Reading the lock first means no query is ever embedded with the wrong model.
         assert embedder.calls == []
 
@@ -774,8 +776,9 @@ class TestHybridModelLock:
         message = str(excinfo.value)
         assert "stub-sparse-2" in message
         assert SPARSE_MODEL in message
-        assert "drop" in message.lower()
-        assert "reprocess" in message.lower()
+        assert f"`sparse_model` back to '{SPARSE_MODEL}'" in message
+        assert drifted.recipe in message
+        assert_names_the_rebuild(message)
         # The lock is read first, so no query is embedded against a corpus it
         # cannot be compared with.
         assert embedder.calls == []

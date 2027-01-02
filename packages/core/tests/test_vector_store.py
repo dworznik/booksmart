@@ -43,6 +43,20 @@ def write(store: VectorStore, records: list[VectorRecord], *, model: str = "embe
     store.replace_book_points("book-1", records, model, RECIPE)
 
 
+def assert_names_the_rebuild(message: str) -> None:
+    """In both forms: core refuses library callers as well as the CLI's."""
+    assert "Rebuild" in message
+    assert "`booksmart rebuild`" in message
+    assert "`booksmart_core.rebuild.rebuild`" in message
+
+
+def assert_names_only_the_rebuild(message: str) -> None:
+    """An older storage format has nothing to pin back to."""
+    assert_names_the_rebuild(message)
+    for setting in ("embedding_model", "embedding_provider", "sparse_model", "sparse_provider"):
+        assert setting not in message
+
+
 @pytest.fixture()
 def store() -> VectorStore:
     return VectorStore(QdrantClient(":memory:"))
@@ -73,8 +87,8 @@ class TestModelLockedCollection:
         message = str(excinfo.value)
         assert "embed-a" in message
         assert "embed-b" in message
-        assert "drop" in message.lower()
-        assert "reprocess" in message.lower()
+        assert "`embedding_model` back to 'embed-a'" in message
+        assert_names_the_rebuild(message)
 
     def test_mismatch_rejected_even_at_matching_dimensions(self, store: VectorStore) -> None:
         # The dangerous case from ADR 0001: a dimension check alone would pass.
@@ -97,8 +111,7 @@ class TestModelLockedCollection:
 
         message = str(excinfo.value)
         assert "predates model locking" in message
-        assert "drop" in message.lower()
-        assert "reprocess" in message.lower()
+        assert_names_only_the_rebuild(message)
 
     def test_legacy_unnamed_vector_schema_is_rejected(self, store: VectorStore) -> None:
         # A collection created before vectors were named cannot be written or
@@ -115,8 +128,7 @@ class TestModelLockedCollection:
 
         message = str(excinfo.value)
         assert "predates named vectors" in message
-        assert "drop" in message.lower()
-        assert "reprocess" in message.lower()
+        assert_names_only_the_rebuild(message)
 
         # Readers verify the lock through the same gate, so search is refused too.
         with pytest.raises(ProviderConfigError):
@@ -141,8 +153,7 @@ class TestModelLockedCollection:
         message = str(excinfo.value)
         assert "dense" in message
         assert "embedding" in message  # names what the collection does define
-        assert "drop" in message.lower()
-        assert "reprocess" in message.lower()
+        assert_names_only_the_rebuild(message)
 
     def test_empty_replace_needs_no_collection(self, store: VectorStore) -> None:
         store.replace_book_points("book-1", [], "embed-a", RECIPE)
@@ -180,8 +191,10 @@ class TestSparseModelLock:
         message = str(excinfo.value)
         assert RECIPE in message
         assert OTHER_RECIPE in message
-        assert "drop" in message.lower()
-        assert "reprocess" in message.lower()
+        # The setting takes the model's name; the recipe around it is not a value
+        # anybody can set.
+        assert "`sparse_model` back to 'sparse-a'" in message
+        assert_names_the_rebuild(message)
 
     def test_parameter_drift_alone_is_enough_to_refuse(self, store: VectorStore) -> None:
         # Same model name, one parameter apart: the case a name-only lock misses.
@@ -207,8 +220,7 @@ class TestSparseModelLock:
 
         message = str(excinfo.value)
         assert "predates hybrid retrieval" in message
-        assert "drop" in message.lower()
-        assert "reprocess" in message.lower()
+        assert_names_only_the_rebuild(message)
 
         # Readers are refused through the same gate.
         with pytest.raises(ProviderConfigError):
@@ -230,8 +242,7 @@ class TestSparseModelLock:
 
         message = str(excinfo.value)
         assert SPARSE_VECTOR_NAME in message
-        assert "drop" in message.lower()
-        assert "reprocess" in message.lower()
+        assert_names_only_the_rebuild(message)
 
     def test_new_collections_ask_qdrant_for_idf(self, store: VectorStore) -> None:
         # BM25 splits across the two sides: we weight the document terms, Qdrant
