@@ -51,7 +51,7 @@ class TestProviderSelection:
         provider = build_llm_provider(make_settings(llm_provider="gemini"))
 
         assert isinstance(provider, GeminiProvider)
-        assert provider.model == "gemini-3.5-flash"
+        assert provider.model == "gemini-helium"
         assert str(provider._client.base_url) == GEMINI_BASE_URL
 
     def test_configured_model_overrides_provider_default(self) -> None:
@@ -95,13 +95,13 @@ class TestProviderSelection:
         provider = build_llm_provider(
             make_settings(
                 llm_provider="gemini",
-                llm_model="gemini-2.5-flash",  # the pro tiers reject "none"
+                llm_model="gemini-3.6-flash",  # not every model takes "none"
                 llm_reasoning_effort="none",
             )
         )
 
         assert isinstance(provider, GeminiProvider)
-        assert provider.model == "gemini-2.5-flash"
+        assert provider.model == "gemini-3.6-flash"
         assert provider.reasoning_effort == "none"
 
 
@@ -110,13 +110,13 @@ class TestReasoningEffort:
         def fake_create(**kwargs: Any) -> Any:
             captured.update(kwargs)
             return SimpleNamespace(
-                model="gemini-2.5-flash",
+                model="gemini-3.6-flash",
                 choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))],
                 usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
             )
 
         return OpenAIProvider(
-            model="gemini-2.5-flash",
+            model="gemini-3.6-flash",
             reasoning_effort=reasoning_effort,
             client=SimpleNamespace(  # type: ignore[arg-type]
                 chat=SimpleNamespace(completions=SimpleNamespace(create=fake_create))
