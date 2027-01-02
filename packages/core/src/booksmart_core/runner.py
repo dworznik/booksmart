@@ -35,6 +35,7 @@ from booksmart_core.stages import (
     LLM_STAGES,
     Stage,
     StageReport,
+    failed_stage_report,
     run_embeddings,
     run_extraction,
     run_parse,
@@ -131,6 +132,10 @@ def finalize_run(
     kept as a `RunStage` row, so the total can afterwards be asked where it went
     — which Stage spent it, over how many items, and for how long.
 
+    ``reports`` may end with the report of the Stage that failed, where its
+    error carried one (``failed_stage_report``). Its spend counts in the totals
+    like any other, and its row is marked failed.
+
     Token totals stay NULL unless ``count_tokens`` (the scope made LLM calls) and
     ``count_embedding_tokens`` (it embedded something), so "no work of this kind"
     reads differently from "work of this kind that reported zero". Both are told
@@ -158,6 +163,7 @@ def finalize_run(
             counts=dict(report.counts),
             started_at=report.started_at,
             finished_at=report.finished_at,
+            failed=report.failed,
         )
         for position, report in enumerate(reports)
     ]
@@ -298,6 +304,10 @@ def execute_run(
             # committed their own output wholesale and stay committed.
             session.rollback()
             status = "failed"
+            # The rollback undoes what the Stage wrote, not what it was billed.
+            failed_report = failed_stage_report(exc)
+            if failed_report is not None:
+                reports.append(failed_report)
             # Name the failing stage for provenance without wrapping (and so
             # losing the type of) the exception that actually propagated.
             stage_prefix = f"{current_stage}: " if current_stage is not None else ""

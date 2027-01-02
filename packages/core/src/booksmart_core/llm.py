@@ -32,6 +32,7 @@ from booksmart_core.config import Settings
 # provider construction (and booksmart_core.vectors) has always raised it from this seam.
 from booksmart_core.errors import (
     MissingAPIKeyError,
+    OutputBudgetError,
     ProviderConfigError,
     ProviderResponseError,
 )
@@ -331,6 +332,15 @@ class AnthropicProvider:
         )
         if response.stop_reason == "refusal":
             raise LLMError(f"{self.model} refused the request")
+        if response.stop_reason == "max_tokens":
+            # No effort to lower: this provider does not take the Preference.
+            # Nor thinking to report, which it never asks the model for.
+            raise OutputBudgetError(
+                self.model,
+                self.max_output_tokens,
+                input_tokens=response.usage.input_tokens,
+                output_tokens=response.usage.output_tokens,
+            )
         text = "".join(block.text for block in response.content if block.type == "text")
         return LLMResponse(
             text=text,
@@ -386,11 +396,24 @@ class OpenAIProvider:
             messages=messages,
             extra_body=extra_body,
         )
-        if not response.choices or response.choices[0].message.content is None:
+        choice = response.choices[0] if response.choices else None
+        # Asked before whether there is an answer: a budget that all went on
+        # thinking leaves none, and that is not the retriable kind of empty.
+        if choice is not None and choice.finish_reason == "length":
+            spent = response.usage
+            raise OutputBudgetError(
+                self.model,
+                self.max_output_tokens,
+                input_tokens=spent.prompt_tokens if spent else None,
+                output_tokens=self._billed_output_tokens(spent) if spent else None,
+                thinking_tokens=self._thinking_tokens(spent) if spent else None,
+                takes_reasoning_effort=True,
+            )
+        if choice is None or choice.message.content is None:
             raise LLMError(f"{self.model} returned an empty completion")
         usage = response.usage
         return LLMResponse(
-            text=response.choices[0].message.content,
+            text=choice.message.content,
             model=response.model,
             input_tokens=usage.prompt_tokens if usage else None,
             output_tokens=self._billed_output_tokens(usage) if usage else None,
@@ -400,6 +423,11 @@ class OpenAIProvider:
         """The output this completion is billed for. OpenAI's
         ``completion_tokens`` already includes what the model spent reasoning."""
         return usage.completion_tokens
+
+    def _thinking_tokens(self, usage: CompletionUsage) -> int | None:
+        """How much of the output went to thinking, where the vendor says."""
+        details = usage.completion_tokens_details
+        return details.reasoning_tokens if details else None
 
 
 class GeminiProvider(OpenAIProvider):
@@ -435,6 +463,14 @@ class GeminiProvider(OpenAIProvider):
             return answer
         billed = usage.total_tokens - usage.prompt_tokens
         return billed if answer is None or billed > answer else answer
+
+    def _thinking_tokens(self, usage: CompletionUsage) -> int | None:
+        """The same gap, read the other way: what was billed and is not answer.
+        Unknown under a total that is missing or does not add up."""
+        if usage.total_tokens is None or usage.prompt_tokens is None:
+            return None
+        thinking = usage.total_tokens - usage.prompt_tokens - (usage.completion_tokens or 0)
+        return thinking if thinking >= 0 else None
 
 
 @dataclass(frozen=True)

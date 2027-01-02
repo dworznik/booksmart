@@ -24,6 +24,11 @@ from booksmart_core.llm import (
 )
 
 
+def _choice(content: str) -> Any:
+    """The one choice of a chat completion that ran to its natural end."""
+    return SimpleNamespace(finish_reason="stop", message=SimpleNamespace(content=content))
+
+
 def make_settings(**overrides: Any) -> Settings:
     defaults: dict[str, Any] = {
         "anthropic_api_key": "sk-ant-test",
@@ -111,7 +116,7 @@ class TestReasoningEffort:
             captured.update(kwargs)
             return SimpleNamespace(
                 model="gemini-3.6-flash",
-                choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))],
+                choices=[_choice("ok")],
                 usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1),
             )
 
@@ -424,7 +429,7 @@ class TestOpenAIProvider:
             captured.update(kwargs)
             return SimpleNamespace(
                 model="gpt-5.5",
-                choices=[SimpleNamespace(message=SimpleNamespace(content="The profile."))],
+                choices=[_choice("The profile.")],
                 usage=SimpleNamespace(prompt_tokens=850, completion_tokens=120),
             )
 
@@ -456,7 +461,7 @@ class TestOpenAIProvider:
                     completions=SimpleNamespace(
                         create=lambda **kwargs: SimpleNamespace(
                             model="gpt-5.5",
-                            choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))],
+                            choices=[_choice("ok")],
                             usage=None,
                         )
                     )
@@ -492,7 +497,7 @@ def _chat_client(usage: Any) -> Any:
             completions=SimpleNamespace(
                 create=lambda **kwargs: SimpleNamespace(
                     model=kwargs["model"],
-                    choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))],
+                    choices=[_choice("ok")],
                     usage=usage,
                 )
             )

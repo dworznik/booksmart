@@ -306,7 +306,12 @@ class RunStage(Base):
 
     Stages stay Run-blind (ADR 0002): no Stage writes this, and none can see it.
     The Runner owns the Run record, and these rows are part of it — they are
-    written once when the Run is finalized, and never updated."""
+    written once when the Run is finalized, and never updated.
+
+    A Stage that failed has a row only where its error carried a report: today,
+    when a completion ran out of output budget. ``failed`` marks it. The row
+    holds what the Stage spent before it failed and counts nothing, because the
+    Stage's output was rolled back."""
 
     __tablename__ = "run_stages"
 
@@ -328,6 +333,8 @@ class RunStage(Base):
     counts: Mapped[dict[str, int]] = mapped_column(JSON, default=dict)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Whether the Stage raised. Its spend is real either way; its output is not.
+    failed: Mapped[bool] = mapped_column(default=False, server_default=false())
 
     run: Mapped[Run] = relationship(back_populates="stages")
 

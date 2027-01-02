@@ -165,7 +165,11 @@ class TestLLMLimitResolution:
             captured.update(kwargs)
             return SimpleNamespace(
                 model="gemini-3.6-flash",
-                choices=[SimpleNamespace(message=SimpleNamespace(content="ok"))],
+                choices=[
+                    SimpleNamespace(
+                        finish_reason="stop", message=SimpleNamespace(content="ok")
+                    )
+                ],
                 usage=None,
             )
 
