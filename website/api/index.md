@@ -26,7 +26,7 @@ Runner.
 | [Stages](stages.md) | `booksmart_core.stages` | The `run_<stage>` functions and the `StageReport` each returns |
 | [Runner](runner.md) | `booksmart_core.runner` | The in-repo sequential Runner and the Scopes it executes |
 | [Search](search.md) | `booksmart_core.search` | Hybrid and dense retrieval over the embedded records |
-| [VectorStore](vectors.md) | `booksmart_core.vectors` | The model-locked Qdrant collection |
+| [VectorStore](vectors.md) | `booksmart_core.vectors` | The model-locked Qdrant collection, and the Rebuild (`booksmart_core.rebuild`) that moves it to other models |
 | [Storage](storage.md) | `booksmart_core.storage` | Originals, parsed Markdown and run logs on the filesystem |
 
 The design decisions behind these seams are recorded as ADRs in the

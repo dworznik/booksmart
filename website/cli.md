@@ -69,6 +69,47 @@ books list` also print them, once per book. Neither marks Unlocated objects.
 Evidence starts, with Unlocated objects last in their chapter. An id it prints
 can [survive a later ingest](evidence.md#what-extracting-a-book-again-keeps).
 
+## Rebuilding the vector collection
+
+`booksmart rebuild` does a **Rebuild**: it drops the vector collection, then
+runs the `embeddings` Scope for every book that has a successful Run. Use it
+after [changing the embedding model](getting-started/configuration.md#changing-the-embedding-model)
+or the sparse one, or to make a changed `embed_passages` reach every book at
+once. It works the same on the embedded store and on a Qdrant server, where it
+drops only booksmart's own collection.
+
+Before it drops anything it shows what is about to change, and asks. `--yes`
+skips the question:
+
+```console
+$ booksmart rebuild
+The vector collection is locked to
+  embedding model: gemini-embedding-001
+  sparse Recipe:   Qdrant/bm25(k=1.2,b=0.75,avg_len=256.0,language=english)
+The configuration is
+  embedding model: gemini-embedding-2
+  sparse Recipe:   Qdrant/bm25(k=1.2,b=0.75,avg_len=256.0,language=english)
+2 books to embed
+Drop the vector collection and embed these books again? [y/N]: y
+```
+
+It closes by naming every book it embedded, skipped or failed. A book with no
+successful Run is skipped. A book that fails does not stop the others, and the
+command then exits non-zero:
+
+```text
+Embedded 1 book
+  Sharpening by Hand (c146c43a-444d-49ae-949a-1eb865f0bc66)
+Failed 1 book: search finds nothing in a failed book until you run its command
+  The Quiet Workshop (0b0f6a52-6a0e-4d0c-9a55-2f4b1f3f7f0e): embeddings: APITimeoutError: Request timed out.
+    booksmart ingest 0b0f6a52-6a0e-4d0c-9a55-2f4b1f3f7f0e --scope embeddings
+```
+
+A Rebuild does not resume: running it again starts over from an empty
+collection. To finish a book that failed, or the ones an interrupted Rebuild did
+not reach, run the `embeddings` Scope for each. Until then a search finds
+nothing in those books and does not say so.
+
 ## Help and the generated reference
 
 Every command takes `--help` and prints the same text as below.

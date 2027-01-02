@@ -3,8 +3,8 @@
 Register and ingest books, browse their runs, structure, profile and extracted
 knowledge, and search across everything embedded. Everything runs locally against
 an auto-migrated SQLite file and embedded Qdrant — no Docker, no Postgres, no
-server. Every command but ``search`` mirrors the removed HTTP surface exactly
-(docs/api-notes/); ``search`` is the first post-split feature."""
+server. Every command but ``search`` and ``rebuild`` mirrors the removed HTTP
+surface exactly (docs/api-notes/); those two came after the split."""
 
 import uuid
 from pathlib import Path
@@ -17,8 +17,10 @@ from rich.table import Table
 
 from booksmart_core.evidence_state import EvidenceState
 from booksmart_core.models import Book, Run
+from booksmart_core.rebuild import RebuildBook, RebuildPlan, RebuildReport
 from booksmart_core.runner import SCOPE_STAGES, has_successful_run
 from booksmart_core.search import SearchMode
+from booksmart_core.vectors import CollectionLock, RecordedLock
 
 from booksmart_cli import reads, registration
 from booksmart_cli.config import config_app
@@ -129,6 +131,87 @@ def ingest(
 def _has_prior_success(runtime: Runtime, book_id: uuid.UUID) -> bool:
     with runtime.session_factory() as session:
         return has_successful_run(session, book_id)
+
+
+# --- rebuild -----------------------------------------------------------------
+
+
+@app.command()
+@handle_errors
+def rebuild(
+    yes: Annotated[
+        bool, typer.Option("--yes", help="Do not ask before dropping the collection.")
+    ] = False,
+) -> None:
+    """Drop the vector collection, then embed every book again with the
+    configured models. Nothing is parsed or extracted again.
+
+    Use it after changing the embedding or sparse model, or to make a changed
+    `embed_passages` reach every book. Until it finishes, a search finds only the
+    books embedded so far. Exits non-zero if any book fails."""
+
+    def confirm(plan: RebuildPlan) -> None:
+        _print_rebuild_plan(plan)
+        if not yes:
+            typer.confirm("Drop the vector collection and embed these books again?", abort=True)
+
+    report = Runtime.load().rebuild(
+        confirm=confirm, on_book=lambda book: _print_whole(f"  • {book.title}…")
+    )
+    _print_rebuild_report(report)
+    if report.failed:
+        raise typer.Exit(1)
+
+
+def _print_rebuild_plan(plan: RebuildPlan) -> None:
+    # Lines and not a table: rich would elide a long Recipe to fit the terminal.
+    if plan.locked is None:
+        console.print("There is no vector collection yet.")
+    else:
+        console.print("The vector collection is locked to")
+        _print_lock(plan.locked)
+    console.print("The configuration is")
+    _print_lock(plan.configured)
+    console.print(f"{_count_books(len(plan.to_embed))} to embed")
+
+
+def _print_lock(lock: RecordedLock | CollectionLock) -> None:
+    _print_whole(f"  embedding model: {lock.embedding_model or 'not recorded'}")
+    _print_whole(f"  sparse Recipe:   {lock.sparse_recipe or 'not recorded'}")
+
+
+def _print_rebuild_report(report: RebuildReport) -> None:
+    def name(book: RebuildBook) -> str:
+        return f"  {book.title} ({book.id})"
+
+    console.print(f"[green]Embedded {_count_books(len(report.embedded))}[/green]")
+    for book in report.embedded:
+        _print_whole(name(book))
+    if report.skipped:
+        console.print(
+            f"[yellow]Skipped {_count_books(len(report.skipped))}[/yellow] with no successful run"
+        )
+        for book in report.skipped:
+            _print_whole(name(book))
+    if report.failed:
+        console.print(
+            f"[red]Failed {_count_books(len(report.failed))}[/red]: search finds nothing in "
+            "a failed book until you run its command",
+            soft_wrap=True,
+        )
+        for failure in report.failed:
+            _print_whole(f"{name(failure.book)}: {failure.error}")
+            _print_whole(f"    booksmart ingest {failure.book.id} --scope embeddings")
+
+
+def _count_books(count: int) -> str:
+    return f"{count} book" if count == 1 else f"{count} books"
+
+
+def _print_whole(text: str) -> None:
+    """One line as it is: unwrapped, so an id or a command can be copied whole,
+    and with no markup read into a title."""
+    console.print(escape(text), soft_wrap=True, highlight=False)
 
 
 # --- books -------------------------------------------------------------------

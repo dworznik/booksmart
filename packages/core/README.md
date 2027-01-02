@@ -94,8 +94,23 @@ A search that names no record types never returns a passage.
 
 **A collection remembers the models it was built with**, and search refuses to
 run against a mismatch rather than return plausible, silently wrong rankings.
-Changing embedding model means re-embedding — which the library tells you,
-instead of quietly degrading.
+Changing embedding model means a Rebuild — drop the collection, then embed every
+book again — which the library tells you, instead of quietly degrading:
+
+```python
+from booksmart_core.rebuild import rebuild
+
+report = rebuild(
+    session_factory,
+    storage_root,
+    embedder=embedder,
+    sparse_embedder=sparse_embedder,
+    vector_store=vector_store,
+)
+```
+
+Nothing is parsed or extracted again. `report` names the books embedded, skipped
+and failed.
 
 ## What you get back
 
