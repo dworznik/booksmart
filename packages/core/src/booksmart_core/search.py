@@ -33,7 +33,6 @@ from qdrant_client import models as qmodels
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from booksmart_core.errors import ProviderConfigError
 from booksmart_core.llm import EmbeddingProvider
 from booksmart_core.models import Chapter, KnowledgeObject, Passage, Section
 from booksmart_core.sparse import SparseEmbeddingProvider
@@ -177,13 +176,7 @@ def search(
         # Nothing embedded yet; not worth embedding the query. No call was
         # made, so the query cost 0 — not the None that means "we asked".
         return SearchResults(hits=[], embedding_tokens=0, mode=mode)
-    if lock.embedding_model != embedder.model:
-        raise ProviderConfigError(
-            f"vector collection {vector_store.collection!r} is locked to embedding model "
-            f"{lock.embedding_model!r} but the configured embedder is {embedder.model!r}; "
-            f"a query embedded by a different model cannot be compared against these "
-            f"vectors (ADR 0001)"
-        )
+    vector_store.require_embedding_model(lock, embedder.model)
     # The sparse half of the lock is only checked where the sparse vectors are
     # actually read. A dense-only search does not compare term weights with
     # anything, so a drifted recipe is not a reason to refuse it — and demanding
@@ -191,14 +184,7 @@ def search(
     # a search that will never use it.
     if mode == "hybrid":
         assert sparse_embedder is not None  # guarded at the top
-        if lock.sparse_recipe != sparse_embedder.recipe:
-            raise ProviderConfigError(
-                f"vector collection {vector_store.collection!r} is locked to sparse recipe "
-                f"{lock.sparse_recipe!r} but the configured sparse embedder is "
-                f"{sparse_embedder.recipe!r}; a query weighted by different BM25 "
-                f"parameters cannot be compared against these vectors. Drop the "
-                f"collection and reprocess embeddings for every book (ADR 0003)"
-            )
+        vector_store.require_sparse_recipe(lock, sparse_embedder.recipe)
 
     embedded = embedder.embed([query])
     query_filter = _build_filter(book_id, record_types)

@@ -213,14 +213,31 @@ such a Run, which does not mean that the embeddings were free.
 !!! warning "Changing the embedding model takes a Rebuild"
 
     The vector collection is locked to the embedding model, and the keyword
-    model, it was built with. Search refuses to run against a collection built
-    with a different one, rather than return rankings that look plausible and
-    are silently wrong. Switching `embedding_provider`, `embedding_model` or
-    `sparse_model` after books are ingested takes a **Rebuild**.
+    model, it was built with. Searching and embedding are both refused under a
+    different one, rather than return rankings that look plausible and are
+    silently wrong. Switching `embedding_provider`, `embedding_model`,
+    `sparse_provider` or `sparse_model` after books are ingested takes a
+    **Rebuild**.
 
-A Rebuild drops the vector collection and embeds every book again with the
-configured models. Nothing is parsed or extracted again, so it costs embedding
-calls and no language-model calls:
+There are two ways out of that refusal, and the message names both.
+
+**Keep the collection** by setting the configuration back to what the collection
+was built with. The message gives the exact value:
+
+```console
+$ booksmart config set embedding_model text-embedding-3-small
+```
+
+For the keyword model, the setting is `sparse_model`. If you also changed
+`embedding_provider` or `sparse_provider`, set that back too. The keyword model's
+parameters are locked as well, and no setting changes them: if the message shows
+the same model with different parameters in brackets, a different version of
+`fastembed` is installed, and reinstalling the earlier one keeps the collection.
+
+**Move to the new configuration** with a Rebuild, which drops the vector
+collection and embeds every book again with the configured models. Nothing is
+parsed or extracted again, so it costs embedding calls and no language-model
+calls:
 
 ```console
 $ booksmart config set embedding_model gemini-embedding-2

@@ -36,9 +36,16 @@ from qdrant_client import models as qmodels
 
 from booksmart_core.config import Settings
 from booksmart_core.errors import ProviderConfigError
-from booksmart_core.sparse import SparseVector
+from booksmart_core.sparse import SparseVector, model_of_recipe
 
 COLLECTION_NAME = "booksmart"
+
+# How every refusal below names the Rebuild: in both of its forms, because core
+# refuses library callers as well as the CLI's.
+_A_REBUILD = (
+    "a Rebuild, which drops the collection and embeds every book again "
+    "(`booksmart rebuild`, or `booksmart_core.rebuild.rebuild` from Python)"
+)
 
 EMBEDDING_MODEL_KEY = "embedding_model"
 # Named for what it holds: a Recipe (model plus BM25 parameters), not a bare
@@ -145,7 +152,7 @@ class VectorStore:
         yet (nothing has ever been embedded).
 
         The contract has a part per vector: the collection records the dense
-        model (ADR 0001) and the sparse recipe (ADR 0003) it was created for, and
+        model (ADR 0001) and the sparse recipe (ADR 0004) it was created for, and
         it stores each under the name this code reads and writes (``dense``,
         ``text-sparse``). A collection that breaks any part is refused, not
         adopted — its vectors cannot be verified or even addressed as this code
@@ -161,16 +168,15 @@ class VectorStore:
         if locked_model is None:
             raise ProviderConfigError(
                 f"vector collection {self.collection!r} predates model locking and "
-                f"records no embedding model; drop the collection and reprocess "
-                f"embeddings to adopt model-locked storage (ADR 0001)"
+                f"records no embedding model (ADR 0001); adopting model-locked storage "
+                f"takes {_A_REBUILD}"
             )
         vectors = config.params.vectors
         if not isinstance(vectors, dict):
             raise ProviderConfigError(
                 f"vector collection {self.collection!r} predates named vectors and "
-                f"stores its embeddings under the old unnamed schema; drop the "
-                f"collection and reprocess embeddings to adopt named-vector "
-                f"storage (ADR 0001)"
+                f"stores its embeddings under the old unnamed schema (ADR 0001); "
+                f"adopting named-vector storage takes {_A_REBUILD}"
             )
         if DENSE_VECTOR_NAME not in vectors:
             # Named, but not with the vector this code reads and writes; without
@@ -179,8 +185,8 @@ class VectorStore:
             defined = ", ".join(repr(name) for name in sorted(vectors)) or "none"
             raise ProviderConfigError(
                 f"vector collection {self.collection!r} defines no {DENSE_VECTOR_NAME!r} "
-                f"vector (it defines {defined}); drop the collection and reprocess "
-                f"embeddings to adopt named-vector storage (ADR 0001)"
+                f"vector (it defines {defined}; ADR 0001); adopting named-vector "
+                f"storage takes {_A_REBUILD}"
             )
 
         locked_recipe = metadata.get(SPARSE_RECIPE_KEY)
@@ -188,19 +194,55 @@ class VectorStore:
             raise ProviderConfigError(
                 f"vector collection {self.collection!r} predates hybrid retrieval and "
                 f"records no sparse recipe; its points carry no sparse vector, so "
-                f"adopting it would leave the corpus lexically invisible. Drop the "
-                f"collection and reprocess embeddings (ADR 0003)"
+                f"adopting it would leave the corpus lexically invisible (ADR 0004). "
+                f"Adopting hybrid storage takes {_A_REBUILD}"
             )
         sparse_vectors = config.params.sparse_vectors or {}
         if SPARSE_VECTOR_NAME not in sparse_vectors:
             defined = ", ".join(repr(name) for name in sorted(sparse_vectors)) or "none"
             raise ProviderConfigError(
                 f"vector collection {self.collection!r} defines no {SPARSE_VECTOR_NAME!r} "
-                f"sparse vector (it defines {defined}); drop the collection and "
-                f"reprocess embeddings to adopt hybrid storage (ADR 0003)"
+                f"sparse vector (it defines {defined}; ADR 0004); adopting hybrid "
+                f"storage takes {_A_REBUILD}"
             )
         return CollectionLock(
             embedding_model=str(locked_model), sparse_recipe=str(locked_recipe)
+        )
+
+    def require_embedding_model(self, lock: CollectionLock, configured: str) -> None:
+        """Refuse a read or a write under any embedding model but the locked one
+        (ADR 0001), naming both ways out."""
+        if lock.embedding_model == configured:
+            return
+        raise ProviderConfigError(
+            f"vector collection {self.collection!r} is locked to embedding model "
+            f"{lock.embedding_model!r} but the configured embedder is {configured!r}, "
+            f"and vectors from different models cannot be compared (ADR 0001). To keep "
+            f"the collection, set `embedding_model` back to {lock.embedding_model!r}, "
+            f"and `embedding_provider` to the provider that serves it. Moving to "
+            f"{configured!r} takes {_A_REBUILD}"
+        )
+
+    def require_sparse_recipe(self, lock: CollectionLock, configured: str) -> None:
+        """Refuse a read or a write under any sparse recipe but the locked one
+        (ADR 0004), naming both ways out.
+
+        The recipe, not the model name: a parameter apart is still a different
+        weighting of every term in the corpus, and the resulting recall loss has
+        no symptom that points back here. Only the name is a setting, though. The
+        parameters are the installed library's, so when they alone differ it is
+        the library that has to go back."""
+        if lock.sparse_recipe == configured:
+            return
+        raise ProviderConfigError(
+            f"vector collection {self.collection!r} is locked to sparse recipe "
+            f"{lock.sparse_recipe!r} but the configured sparse embedder is "
+            f"{configured!r}, and terms weighted by different recipes cannot be "
+            f"compared (ADR 0004). To keep the collection, set `sparse_model` back to "
+            f"{model_of_recipe(lock.sparse_recipe)!r}, and `sparse_provider` to the "
+            f"provider that serves it; if only the parameters in brackets differ, go "
+            f"back to the version of the sparse library that the collection was built "
+            f"with. Moving to the configured recipe takes {_A_REBUILD}"
         )
 
     def recorded_lock(self) -> RecordedLock | None:
@@ -257,24 +299,8 @@ class VectorStore:
                 },
             )
             return
-        if lock.embedding_model != embedding_model:
-            raise ProviderConfigError(
-                f"vector collection {self.collection!r} is locked to embedding model "
-                f"{lock.embedding_model!r} but the configured embedder is "
-                f"{embedding_model!r}; switching models requires dropping the "
-                f"collection and reprocessing embeddings for every book (ADR 0001)"
-            )
-        if lock.sparse_recipe != sparse_recipe:
-            # The recipe, not the model name: a parameter apart is still a
-            # different weighting of every term in the corpus, and the resulting
-            # recall loss has no symptom that points back here (ADR 0003).
-            raise ProviderConfigError(
-                f"vector collection {self.collection!r} is locked to sparse recipe "
-                f"{lock.sparse_recipe!r} but the configured sparse embedder is "
-                f"{sparse_recipe!r}; switching models or their parameters requires "
-                f"dropping the collection and reprocessing embeddings for every book "
-                f"(ADR 0003)"
-            )
+        self.require_embedding_model(lock, embedding_model)
+        self.require_sparse_recipe(lock, sparse_recipe)
 
     def replace_book_points(
         self,
