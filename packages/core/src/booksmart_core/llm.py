@@ -420,11 +420,14 @@ class GeminiProvider(OpenAIProvider):
         """This Provider as ``stage`` should call it.
 
         With no effort set, the profile and summary Stages get the lowest effort
-        the model accepts, which its Limit lists first."""
+        the model accepts, which its Limit lists first. What comes back then is
+        a copy whose ``reasoning_effort`` is the effort it sends; this one keeps
+        the Preference as it was given. A model with no known efforts is sent
+        nothing, whatever the Stage."""
         if (
             self.reasoning_effort is not None
             or stage not in _GEMINI_LOWEST_EFFORT_STAGES
-            or self.valid_reasoning_efforts is None
+            or not self.valid_reasoning_efforts
         ):
             return self
         filled = copy.copy(self)
