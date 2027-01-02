@@ -44,7 +44,16 @@ logger = logging.getLogger(__name__)
 CLIENT_MAX_RETRIES = 4
 
 # Gemini is served through Google's OpenAI-compatible endpoint, so the OpenAI
-# SDK covers both and Gemini needs no dependency of its own.
+# SDK covers both and Gemini needs no dependency of its own. Both halves stay
+# here by choice, not inertia. Completions lose nothing a whole-book ingest
+# needs: thinking tokens are recoverable from the total, and effort levels pass
+# through. Embeddings cannot send a task type, but the form they get by default
+# already scores perfectly on the retrieval eval. What it costs is known: no
+# embedding token counts, and a `model` field that echoes the requested id even
+# when another model answered. Two things would change this: Google giving the
+# layer an end date or dropping a call used here, or a need the route cannot
+# carry. Its being "still in beta" is not one. The way out would be plain REST
+# calls, not Google's SDK (#43).
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
 DEFAULT_MODELS = {
@@ -52,7 +61,9 @@ DEFAULT_MODELS = {
     "openai": "gpt-5.5",
     # A stable id, not a preview one: this is what a deployment gets when it
     # names no model, so it should be the entry least likely to move under it.
-    "gemini": "gemini-3.5-flash",
+    # It must have a row in _GEMINI_LLM_LIMITS; losing that row means choosing
+    # a new default in the same change.
+    "gemini": "gemini-helium",
     # Deterministic canned responses, no keys or network (CI, local dev).
     "fake": "fake-llm-1",
 }
@@ -131,41 +142,63 @@ _OPENAI_LLM_LIMITS = {
 _OPENAI_LLM_DEFAULT = LLMLimits(max_output_tokens=32000)
 
 # Gemini's roster churns faster than a frontier-only table can track, and an id
-# it retires stops answering rather than degrading: gemini-2.5-pro (previously
-# in this table) and gemini-2.5-flash-lite both return 404 "no longer
-# available to new users". So every entry here is one a live call answered on
-# the probe date; retired ids are removed rather than kept as history, which
-# leaves them resolving to the vendor default with the usual warning.
-# All current models share the same 65536 output Limit (models.list
-# outputTokenLimit, probed 2026-07-21 — see docs/research/gemini-llm-limits.md).
+# the vendor retires does not always stop answering: it may be served by another
+# model instead. The compatible endpoint hides that by echoing the requested id,
+# so an answer alone proves nothing. Hence the rule: an id earns a row when the
+# vendor's native endpoint reports the same id back in `modelVersion`, and loses
+# it on the first probe that returns 404 or another model. That leaves out
+# routed ids and the `-latest` aliases, which resolve to the vendor default with
+# the usual warning. A row records what the vendor accepts, not a
+# recommendation, so previews are listed too.
+# Output Limits are models.list's outputTokenLimit. Probed 2027-01-01 (#44).
 _GEMINI_LLM_LIMITS = {
-    # The flash tiers accept every effort the compat endpoint defines. The
-    # endpoint's own rejection message enumerates that universe: "Valid values
-    # are: high, low, medium, minimal, none" — note it has no "xhigh", which is
-    # OpenAI's alone.
+    # These take every effort short of "xhigh".
     "gemini-3.1-flash-lite": LLMLimits(
         max_output_tokens=65536,
         valid_reasoning_efforts=("none", "minimal", "low", "medium", "high"),
     ),
-    "gemini-3.5-flash": LLMLimits(
+    "gemini-3.5-flash-lite": LLMLimits(
         max_output_tokens=65536,
         valid_reasoning_efforts=("none", "minimal", "low", "medium", "high"),
     ),
-    # Still answering, but the next row to fall: the vendor gives it a shutdown
-    # date of 2026-10-16 (earliest possible) and names gemini-3.5-flash as its
-    # replacement — which is why that is the default above.
-    "gemini-2.5-flash": LLMLimits(
+    "gemini-3.6-flash": LLMLimits(
         max_output_tokens=65536,
         valid_reasoning_efforts=("none", "minimal", "low", "medium", "high"),
     ),
-    # The pro tier cannot stop thinking, and 3.1 Pro is stricter about it than
-    # the 2.5 Pro it replaces: that one refused only "none", this one has no
-    # thinking level below "low" either ("Budget 0 is invalid. This model only
-    # works in thinking mode." / "Thinking level MINIMAL is not supported for
-    # this model."). A preview id, so these numbers are the more refreshable.
+    "gemini-3-flash-preview": LLMLimits(
+        max_output_tokens=65536,
+        valid_reasoning_efforts=("none", "minimal", "low", "medium", "high"),
+    ),
+    # From here to gemini-4-hydrogen, models that cannot stop thinking: both
+    # "none" and "minimal" answer 400 "Thinking level MINIMAL is not supported
+    # for this model". It is not a pro-tier trait; the newest Flash is one.
+    "gemini-3.8-flash": LLMLimits(
+        max_output_tokens=65536,
+        valid_reasoning_efforts=("low", "medium", "high"),
+    ),
     "gemini-3.1-pro-preview": LLMLimits(
         max_output_tokens=65536,
         valid_reasoning_efforts=("low", "medium", "high"),
+    ),
+    # Half the output of every other row. The vendor also quotes 65536 for it,
+    # but this provider does not stream and 32768 is the non-streaming figure.
+    "gemini-4-carbon": LLMLimits(
+        max_output_tokens=32768,
+        valid_reasoning_efforts=("low", "medium", "high"),
+    ),
+    "gemini-4-neon": LLMLimits(
+        max_output_tokens=65536,
+        valid_reasoning_efforts=("low", "medium", "high", "xhigh"),
+    ),
+    "gemini-4-hydrogen": LLMLimits(
+        max_output_tokens=65536,
+        valid_reasoning_efforts=("low", "medium", "high", "xhigh"),
+    ),
+    # Takes every effort the endpoint defines, but "none" and "minimal" are
+    # near-off rather than off: a few such calls still spent thinking tokens.
+    "gemini-helium": LLMLimits(
+        max_output_tokens=65536,
+        valid_reasoning_efforts=("none", "minimal", "low", "medium", "high", "xhigh"),
     ),
 }
 _GEMINI_LLM_DEFAULT = LLMLimits(max_output_tokens=32000)
@@ -195,6 +228,10 @@ _OPENAI_EMBEDDING_DEFAULT = EmbeddingLimits(
 
 _GEMINI_EMBEDDING_LIMITS = {
     "gemini-embedding-001": EmbeddingLimits(max_batch=100, embedding_dimensions=3072),
+    # Sent bare text like the other, without the task prefixes its vendor
+    # documents: prefixed and bare vectors under one model name are different
+    # vectors, which the Model lock could not tell apart (#46).
+    "gemini-embedding-2": EmbeddingLimits(max_batch=100, embedding_dimensions=3072),
 }
 _GEMINI_EMBEDDING_DEFAULT = EmbeddingLimits(max_batch=100)
 
