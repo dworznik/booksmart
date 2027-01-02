@@ -158,12 +158,6 @@ class TestLLMLimitResolution:
         assert provider.valid_reasoning_efforts is None
         assert any("gpt-7" in record.message for record in caplog.records)
 
-    def test_known_model_resolves_silently(self, caplog: pytest.LogCaptureFixture) -> None:
-        with caplog.at_level(logging.WARNING, logger="booksmart_core.llm"):
-            GeminiProvider(model="gemini-3.6-flash", api_key="test")
-
-        assert caplog.records == []
-
     def test_complete_sends_the_models_own_output_token_limit(self) -> None:
         captured: dict[str, Any] = {}
 

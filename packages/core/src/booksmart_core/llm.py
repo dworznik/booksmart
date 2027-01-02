@@ -48,7 +48,7 @@ CLIENT_MAX_RETRIES = 4
 # here by choice, not inertia. Completions lose nothing a whole-book ingest
 # needs: thinking tokens are recoverable from the total, and effort levels pass
 # through. Embeddings cannot send a task type, but the form they get by default
-# already scores perfectly on the retrieval eval. What it costs is known: no
+# already scores perfectly on the dense-only eval. What it costs is known: no
 # embedding token counts, and a `model` field that echoes the requested id even
 # when another model answered. Two things would change this: Google giving the
 # layer an end date or dropping a call used here, or a need the route cannot
