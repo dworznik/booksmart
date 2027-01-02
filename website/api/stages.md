@@ -61,4 +61,43 @@ text. See
 [ADR 0007](https://github.com/dworznik/booksmart/blob/main/docs/adr/0007-a-knowledge-object-is-the-same-one-while-its-evidence-overlaps.md)
 and [ADR 0008](https://github.com/dworznik/booksmart/blob/main/docs/adr/0008-a-re-parse-that-changes-nothing-keeps-evidence.md).
 
+## When a completion runs out of output budget
+
+A model stops when it reaches the most output it is allowed. It may have no
+answer at all, because the whole budget went on thinking, or an answer cut off
+part way. Either way the Provider raises `OutputBudgetError`, and the Stage
+lets it through:
+
+- **It is not retriable**, and no Stage sends the call again. The same call
+  spends the same budget and stops in the same place.
+- **Nothing is lowered or skipped.** The Stage fails as any Stage does: no
+  cut-off profile is stored, no chapter is left out, and the book keeps the
+  knowledge objects it had.
+- **The message says what to do**: it names the model, the budget and, where
+  the Provider reports it, how much of the budget went to thinking. The ways
+  out are a lower `llm_reasoning_effort`, for a Provider that takes one and a
+  call that was not already at the lowest, or a model with a larger output
+  Limit.
+
+The call was billed, so its tokens count. A Stage that raises returns no
+`StageReport`, so this error carries one: everything the Stage spent, the failed
+call included, with `failed` set and no counts. Read it with
+`failed_stage_report`:
+
+```python
+from booksmart_core.stages import failed_stage_report, run_extraction
+
+try:
+    report = run_extraction(session, book_id, llm=llm, storage=storage)
+except Exception as error:
+    report = failed_stage_report(error)  # None for any other failure
+    ...
+    raise
+```
+
+The in-repo Runner does this. A Run that fails this way includes the failed
+Stage's tokens in its totals and keeps a row for the Stage, marked failed, which
+`booksmart runs show` prints as `<stage> (failed)`. A Stage that fails for any
+other reason still leaves no row.
+
 ::: booksmart_core.stages

@@ -294,12 +294,15 @@ def _stage_table(run: Run) -> Table:
     Zeros are printed rather than blanked: a Stage that ran and called no
     provider spent nothing, and nothing is a measurement. A blank means the
     Stage reported no such thing at all — no clock, or no items to count.
+
+    A Stage that failed and still has a row says so beside its name: what it
+    spent was billed, and nothing it produced was kept.
     """
     table = Table("stage", "in", "out", "embed", "items", "secs")
     for stage in run.stages:
         seconds = stage.seconds
         table.add_row(
-            stage.stage,
+            f"[red]{stage.stage} (failed)[/red]" if stage.failed else stage.stage,
             f"{stage.input_tokens:,}",
             f"{stage.output_tokens:,}",
             f"{stage.embedding_tokens:,}",

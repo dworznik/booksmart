@@ -13,18 +13,23 @@ StagePreconditionError (non-retriable); a bad model response surfaces as a
 ProviderResponseError (retriable, via LLMError / ExtractionError /
 SummaryError); vendor SDK exceptions pass straight through. The Runner maps
 those to its own retry semantics.
+
+A Stage that raises returns no report. A completion that ran out of output
+budget was billed all the same, so the OutputBudgetError a Stage lets through
+carries the Stage's report up to and including that call, marked failed; a
+Runner reads it with ``failed_stage_report``.
 """
 
 import uuid
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Literal, TypeVar
 
 from sqlalchemy import delete, exists, func, select
 from sqlalchemy.orm import Session
 
-from booksmart_core.errors import StagePreconditionError
+from booksmart_core.errors import OutputBudgetError, StagePreconditionError
 from booksmart_core.evidence import LocatedSpan, Refusal, locate_quote
 from booksmart_core.extraction import (
     EXTRACTION_PROMPT_VERSION,
@@ -96,7 +101,12 @@ class StageReport:
     the Runner around the call. A Runner that is not this one — a durable
     step-based executor, say — may wait, retry or resume between dispatching a
     Stage and seeing its report, and the interval it could measure would include
-    all of that. What a Stage took is a question about the Stage."""
+    all of that. What a Stage took is a question about the Stage.
+
+    ``failed`` marks the report of a Stage that raised. No Stage returns one:
+    it reaches a Runner only on the error, through ``failed_stage_report``. It
+    says what the Stage spent and logged before it failed, and counts nothing,
+    because a failed Stage's output is not kept."""
 
     stage: Stage
     log_lines: tuple[str, ...] = ()
@@ -106,6 +116,17 @@ class StageReport:
     counts: Mapping[str, int] = field(default_factory=dict)
     started_at: datetime | None = None
     finished_at: datetime | None = None
+    failed: bool = False
+
+
+def failed_stage_report(error: BaseException) -> StageReport | None:
+    """What the Stage that raised ``error`` did before it failed, or None when
+    the error carries no report.
+
+    Only an ``OutputBudgetError`` raised inside a Stage carries one today. A
+    Runner that asks here rather than of the error's type needs no change when
+    another failure starts to."""
+    return error.stage_report if isinstance(error, OutputBudgetError) else None
 
 
 def _show_count(count: int | None) -> str:
@@ -129,8 +150,9 @@ class _ReportBuilder:
     def log(self, line: str) -> None:
         self._log_lines.append(f"{datetime.now(UTC).isoformat()} {line}")
 
-    def add_usage(self, response: LLMResponse) -> str:
-        """Accumulate one call's usage; returns the log fragment describing it."""
+    def add_usage(self, response: LLMResponse | OutputBudgetError) -> str:
+        """Accumulate one call's usage; returns the log fragment describing it.
+        A call that ran out of output budget was billed like any other."""
         self.input_tokens += response.input_tokens or 0
         self.output_tokens += response.output_tokens or 0
         return (
@@ -154,6 +176,12 @@ class _ReportBuilder:
             started_at=self.started_at,
             finished_at=datetime.now(UTC),
         )
+
+    def fail(self) -> StageReport:
+        """The report of a Stage that is about to raise: its spend, its log and
+        its clock. No counts, because what they count is about to be rolled
+        back."""
+        return replace(self.finish(), counts={}, failed=True)
 
 
 def _load_book(session: Session, book_id: uuid.UUID) -> Book:
@@ -206,6 +234,23 @@ def _for_stage(llm: LLMProvider, stage: Stage) -> LLMProvider:
 ParsedT = TypeVar("ParsedT")
 
 
+def _complete(
+    llm: LLMProvider, prompt: str, system: str, label: str, builder: _ReportBuilder
+) -> LLMResponse:
+    """One LLM call, logged and counted whether or not it gave an answer.
+
+    A completion that ran out of output budget is never sent again, here or by
+    the caller: the error goes on up, carrying the Stage's report so far."""
+    try:
+        response = llm.complete(prompt, system=system)
+    except OutputBudgetError as exc:
+        builder.log(f"{label} ran out of output budget; {builder.add_usage(exc)}")
+        exc.stage_report = builder.fail()
+        raise
+    builder.log(f"{label} {builder.add_usage(response)}")
+    return response
+
+
 def _complete_and_parse(
     llm: LLMProvider,
     prompt: str,
@@ -217,10 +262,10 @@ def _complete_and_parse(
     """One LLM call plus its parse, retried once on an unparseable response — a
     model's occasional bad sample shouldn't roll back a whole multi-chapter
     run. Both attempts are logged and counted; the second failure propagates as
-    a ProviderResponseError."""
+    a ProviderResponseError. A completion that ran out of output budget is not
+    a bad sample and is not retried."""
     for attempt in (1, 2):
-        response = llm.complete(prompt, system=system)
-        builder.log(f"{label} {builder.add_usage(response)}")
+        response = _complete(llm, prompt, system, label, builder)
         try:
             return parse(response.text), response
         except (ExtractionError, SummaryError) as exc:
@@ -343,8 +388,7 @@ def run_profile(session: Session, book_id: uuid.UUID, *, llm: LLMProvider) -> St
     book = _load_book(session, book_id)
     builder.log("profile: generating book profile")
     prompt = build_profile_prompt(book, _book_chapters(session, book))
-    response = llm.complete(prompt, system=PROFILE_SYSTEM_PROMPT)
-    builder.log(f"profile: {builder.add_usage(response)}")
+    response = _complete(llm, prompt, PROFILE_SYSTEM_PROMPT, "profile:", builder)
     session.add(
         BookProfile(
             book_id=book.id,
