@@ -24,6 +24,7 @@ from typing import ClassVar, Protocol, TypeVar
 import anthropic
 import openai
 from openai.types.chat import ChatCompletionMessageParam
+from openai.types.completion_usage import CompletionUsage
 
 from booksmart_core.config import Settings
 
@@ -355,8 +356,13 @@ class OpenAIProvider:
             text=response.choices[0].message.content,
             model=response.model,
             input_tokens=usage.prompt_tokens if usage else None,
-            output_tokens=usage.completion_tokens if usage else None,
+            output_tokens=self._billed_output_tokens(usage) if usage else None,
         )
+
+    def _billed_output_tokens(self, usage: CompletionUsage) -> int | None:
+        """The output this completion is billed for. OpenAI's
+        ``completion_tokens`` already includes what the model spent reasoning."""
+        return usage.completion_tokens
 
 
 class GeminiProvider(OpenAIProvider):
@@ -378,6 +384,20 @@ class GeminiProvider(OpenAIProvider):
             client=client,
             reasoning_effort=reasoning_effort,
         )
+
+    def _billed_output_tokens(self, usage: CompletionUsage) -> int | None:
+        """The answer plus the thinking, because Google bills both as output.
+
+        The compatible endpoint's ``completion_tokens`` counts the visible
+        answer only and carries no reasoning detail, so the thinking can be read
+        nowhere but the gap in ``total_tokens``. A total that is missing, or
+        smaller than the answer it is supposed to contain, is not believed: the
+        answer count is a lower bound the Run can still record honestly."""
+        answer = usage.completion_tokens
+        if usage.total_tokens is None or usage.prompt_tokens is None:
+            return answer
+        billed = usage.total_tokens - usage.prompt_tokens
+        return billed if answer is None or billed > answer else answer
 
 
 @dataclass(frozen=True)
