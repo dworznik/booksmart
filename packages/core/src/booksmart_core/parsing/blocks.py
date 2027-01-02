@@ -71,6 +71,12 @@ def escape_prose(text: str) -> str:
     open an indented code block in GFM, and a paragraph's indentation is
     typography — the one place indentation carries meaning is inside a fence, and
     fences do not come through here.
+
+    Declined code gets no exception. Kept, its indentation would open exactly that
+    indented block: a claim that this is code, which the decline refused to make,
+    in a form no structural reader here looks for. An extractor that can see
+    indentation in the text has the evidence for a fence, and that is where it
+    belongs.
     """
     escaped: list[str] = []
     for line in text.split("\n"):

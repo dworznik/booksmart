@@ -26,7 +26,12 @@ from typing import Literal, Protocol
 # and where the PDF route still infers, a size has to head enough of the document
 # to spend one of the six levels. Heading counts move on most documents, so a
 # row's structure is only comparable with another row's at the same stamp.
-EXTRACTION_VERSION = "3"
+#
+# "4" keeps both and changes what a listing is on the `epub` route: one set in an
+# ordinary paragraph is fenced where its indentation is in the text, where before
+# it was prose and lost that indentation. A book read under "3" may be missing
+# fences its file had the evidence for, and a re-parse is what adds them.
+EXTRACTION_VERSION = "4"
 
 Route = Literal["epub", "pdf", "pdf-ocr"]
 
