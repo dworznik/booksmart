@@ -25,9 +25,11 @@ class Settings(BaseModel):
     llm_model: str | None = None  # None -> the selected provider's default model
     # Reasoning/thinking control for OpenAI-compatible providers ("none",
     # "minimal", "low", "medium", "high", "xhigh" — which subset is valid is the
-    # model's Limit). "none" disables thinking on Gemini's flash tiers so
-    # structured stages don't spend the completion budget deliberating; the pro
-    # tiers reject it. Ignored by the anthropic and fake providers.
+    # model's Limit). "none" keeps structured stages from spending the completion
+    # budget deliberating, on the Gemini models that accept it. Several cannot
+    # stop thinking and reject it, the newest Flash as well as the pro tier, and
+    # gemini-helium accepts it as near-off rather than off. Ignored by the
+    # anthropic and fake providers.
     llm_reasoning_effort: str | None = None
     embedding_provider: str = "openai"  # Anthropic has no embeddings API
     embedding_model: str | None = None
