@@ -92,13 +92,15 @@ beside other types (`--type passage --type section`). A search that names no
 type never returns one. Setting `embed_passages` back to `false` and re-running
 the embeddings scope removes a book's passages again.
 
-**Changing your embedding model means re-reading your books.** Search refuses to
-run against a collection built with a different model rather than return
-plausible, silently wrong rankings — and tells you so.
+**Changing your embedding model takes a Rebuild.** Search refuses to run against
+a collection built with a different model rather than return plausible, silently
+wrong rankings — and tells you so. `booksmart rebuild` drops the collection and
+embeds every book again with the configured model, without parsing or extracting
+anything again. It asks first.
 
 ## Commands
 
-`add`, `ingest`, `books list/show/update`, `runs list/show`, `structure`,
+`add`, `ingest`, `rebuild`, `books list/show/update`, `runs list/show`, `structure`,
 `profile`, `knowledge list/show`, `search`, `config set/get/unset/list`.
 
 ## Configuration

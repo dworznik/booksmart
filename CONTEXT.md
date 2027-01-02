@@ -178,9 +178,18 @@ _Avoid_: sparse model name (it is not enough to identify the weighting)
 
 **Model lock**:
 The collection metadata recording the embedding model (ADR 0001) and the
-sparse Recipe (ADR 0003) it was created for, and the refusal to read or
-write it under any other. Changing either is an explicit migration: drop the
-collection and reprocess every book.
+sparse Recipe (ADR 0004) it was created for, and the refusal to read or
+write it under any other. Changing either takes a Rebuild.
+
+**Rebuild**:
+Dropping the vector collection and then running the embeddings Scope for every
+book that has a successful Run, one Run per book. It moves the whole corpus to
+the configured embedding model and Recipe, whether or not the Model lock
+matches them, and it is also how a changed passages Preference reaches every
+book at once. It always starts over: a book it did not finish is finished by a
+Run of its own.
+_Avoid_: re-ingest (nothing is parsed or extracted again), migration, starting
+the collection again
 
 **Hybrid search**:
 The default: retrieve by Dense vector and by Sparse vector independently,

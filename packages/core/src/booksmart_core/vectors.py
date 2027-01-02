@@ -19,12 +19,12 @@ reprocess at a time. ``VectorRecord`` therefore cannot be built with only one.
 
 The collection is locked to both: collection metadata records the dense
 embedding model (ADR 0001) and the sparse *recipe* — model plus the parameters
-it ran with (ADR 0003) — it was created for, and writes from any other are
+it ran with (ADR 0004) — it was created for, and writes from any other are
 rejected even at matching dimensions. Vectors from different dense models are
 incomparable, and same-dimension mixing degrades search in a way no operator can
 diagnose from symptoms; BM25 parameter drift does the same to recall. Switching
-either is an explicit migration: drop the collection and reprocess embeddings
-for every book.
+either takes a Rebuild (``booksmart_core.rebuild``): drop the collection, then
+embed every book again.
 """
 
 from collections.abc import Iterable
@@ -119,6 +119,15 @@ class CollectionLock:
     sparse_recipe: str
 
 
+@dataclass(frozen=True)
+class RecordedLock:
+    """What a collection says it is locked to, unverified: ``None`` for a half it
+    does not record, as a collection in an older storage format may not."""
+
+    embedding_model: str | None
+    sparse_recipe: str | None
+
+
 class VectorStore:
     def __init__(self, client: QdrantClient, collection: str = COLLECTION_NAME) -> None:
         self.client = client
@@ -193,6 +202,32 @@ class VectorStore:
         return CollectionLock(
             embedding_model=str(locked_model), sparse_recipe=str(locked_recipe)
         )
+
+    def recorded_lock(self) -> RecordedLock | None:
+        """What the collection records about itself, refusing nothing — ``None``
+        when there is no collection.
+
+        For describing a collection, never for reading or writing one: that goes
+        through ``verified_lock``, which refuses the collections a Rebuild exists
+        to replace."""
+        if not self.client.collection_exists(self.collection):
+            return None
+        metadata = self.client.get_collection(self.collection).config.metadata or {}
+        model = metadata.get(EMBEDDING_MODEL_KEY)
+        recipe = metadata.get(SPARSE_RECIPE_KEY)
+        return RecordedLock(
+            embedding_model=None if model is None else str(model),
+            sparse_recipe=None if recipe is None else str(recipe),
+        )
+
+    def drop(self) -> None:
+        """Delete the collection, its points and its lock, whatever format it is
+        in. Other collections in the same store are left alone. Nothing to drop
+        is not an error.
+
+        The next write creates it again, locked to the models of that write."""
+        if self.client.collection_exists(self.collection):
+            self.client.delete_collection(self.collection)
 
     def _ensure_collection(
         self, vector_size: int, embedding_model: str, sparse_recipe: str

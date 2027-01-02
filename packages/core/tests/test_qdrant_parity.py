@@ -30,11 +30,13 @@ import pytest
 from qdrant_client import QdrantClient
 from sqlalchemy.orm import Session, sessionmaker
 
+from booksmart_core.config import Settings
 from booksmart_core.fakes import FakeSparseEmbeddingProvider
-from booksmart_core.models import Chapter, KnowledgeObject, Section
+from booksmart_core.models import Chapter, KnowledgeObject, Run, Section
+from booksmart_core.rebuild import rebuild
 from booksmart_core.search import SearchResults, search
 from booksmart_core.storage import BookStorage
-from booksmart_core.vectors import RecordType, VectorRecord, VectorStore
+from booksmart_core.vectors import CollectionLock, RecordType, VectorRecord, VectorStore
 
 from .conftest import QueryEmbedder, store_book
 
@@ -303,3 +305,42 @@ class TestSearchParity:
             corpus.ids_b, "chapter"
         )
         assert_parity(local, server)
+
+
+class TestRebuildParity:
+    def test_a_rebuild_moves_either_backend_to_another_model(
+        self,
+        corpus: Corpus,
+        session_factory: sessionmaker[Session],
+        settings: Settings,
+    ) -> None:
+        """Dropping a collection and creating it again under the same name, at
+        another size, is the part the two backends implement apart."""
+        embedder = QueryEmbedder([1.0, 0.0, 0.0])
+        embedder.model = "stub-embed-2"
+        sparse_embedder = FakeSparseEmbeddingProvider(model="stub-sparse-2")
+        with session_factory() as session:
+            for book_id in (corpus.book_a, corpus.book_b):
+                session.add(Run(book_id=book_id, scope="full", status="succeeded"))
+            session.commit()
+
+        for store in (corpus.local, corpus.server):
+            report = rebuild(
+                session_factory,
+                settings.storage_root,
+                embedder=embedder,
+                sparse_embedder=sparse_embedder,
+                vector_store=store,
+            )
+
+            assert {book.id for book in report.embedded} == {corpus.book_a, corpus.book_b}
+            assert store.verified_lock() == CollectionLock(
+                "stub-embed-2", sparse_embedder.recipe
+            )
+            with session_factory() as session:
+                results = search(
+                    session, store, embedder, "idea", sparse_embedder=sparse_embedder
+                )
+            assert admitted(results) == points(
+                corpus.ids_a, "chapter", "section", "knowledge_object"
+            ) | points(corpus.ids_b, "chapter", "section", "knowledge_object")

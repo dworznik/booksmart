@@ -23,6 +23,13 @@ from booksmart_core.llm import (
     build_embedding_provider,
     build_llm_provider,
 )
+from booksmart_core.rebuild import (
+    RebuildBook,
+    RebuildPlan,
+    RebuildReport,
+    plan_rebuild,
+    rebuild,
+)
 from booksmart_core.runner import SCOPE_STAGES, execute_run
 from booksmart_core.sparse import SparseEmbeddingProvider, build_sparse_embedding_provider
 from booksmart_core.stages import LLM_STAGES, Stage
@@ -105,3 +112,39 @@ class Runtime:
             # relocated copy of the data dir) can open it.
             if vector_store is not None:
                 vector_store.close()
+
+    def rebuild(
+        self,
+        *,
+        confirm: Callable[[RebuildPlan], None],
+        on_book: Callable[[RebuildBook], None] | None = None,
+    ) -> RebuildReport:
+        """Drop the vector collection and embed every book again, foreground and
+        synchronous, calling ``on_book`` before each one.
+
+        ``confirm`` is shown what is about to happen and raises to call it off.
+        Nothing has been dropped by then, and the providers are already built,
+        so a missing API key is not found out with the collection gone."""
+        embedder = build_embedding_provider(self.settings)
+        sparse_embedder = build_sparse_embedding_provider(self.settings)
+        vector_store = build_vector_store(self.settings)
+        try:
+            confirm(
+                plan_rebuild(
+                    self.session_factory,
+                    embedder=embedder,
+                    sparse_embedder=sparse_embedder,
+                    vector_store=vector_store,
+                )
+            )
+            return rebuild(
+                self.session_factory,
+                self.settings.storage_root,
+                embedder=embedder,
+                sparse_embedder=sparse_embedder,
+                vector_store=vector_store,
+                embed_passages=self.settings.embed_passages,
+                on_book=on_book,
+            )
+        finally:
+            vector_store.close()

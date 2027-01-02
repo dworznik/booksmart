@@ -138,7 +138,7 @@ silently ignored.
 | `embedding_model` | the Provider's default | Which embedding model that Provider uses. |
 | `sparse_provider` | `fastembed` | Keyword (BM25) vectors, computed locally — no key needed. `fake` for tests. |
 | `sparse_model` | the Provider's default | Which sparse model to use. |
-| `embed_passages` | `false` | Whether an ingest also embeds the book's own text, cut into short passages, so search can return the words themselves. Off by default because it embeds roughly ten times as much text per book. Takes effect the next time a book's `embeddings` Stage runs; search passages with `--type passage`. |
+| `embed_passages` | `false` | Whether an ingest also embeds the book's own text, cut into short passages, so search can return the words themselves. Off by default because it embeds roughly ten times as much text per book. Takes effect the next time a book's `embeddings` Stage runs; a [Rebuild](#changing-the-embedding-model) runs it for every book. Search passages with `--type passage`. |
 | `anthropic_api_key` | unset | Needed when `llm_provider` is `anthropic`. |
 | `openai_api_key` | unset | Needed when either Provider is `openai`. |
 | `gemini_api_key` | unset | Needed when either Provider is `gemini`. |
@@ -210,14 +210,28 @@ such a Run, which does not mean that the embeddings were free.
 
 ## Changing the embedding model
 
-!!! warning "Changing the embedding model means re-ingesting"
+!!! warning "Changing the embedding model takes a Rebuild"
 
     The vector collection is locked to the embedding model, and the keyword
     model, it was built with. Search refuses to run against a collection built
     with a different one, rather than return rankings that look plausible and
-    are silently wrong. Switching `embedding_provider` or `embedding_model`
-    after books are ingested means starting the collection again and
-    re-ingesting them.
+    are silently wrong. Switching `embedding_provider`, `embedding_model` or
+    `sparse_model` after books are ingested takes a **Rebuild**.
+
+A Rebuild drops the vector collection and embeds every book again with the
+configured models. Nothing is parsed or extracted again, so it costs embedding
+calls and no language-model calls:
+
+```console
+$ booksmart config set embedding_model gemini-embedding-2
+$ booksmart rebuild
+```
+
+It shows what the collection is locked to, what is configured and how many books
+it will embed, and asks before it drops anything. Until it finishes, a search
+finds only the books embedded so far and does not say that others are missing.
+See [Rebuilding the vector collection](../cli.md#rebuilding-the-vector-collection)
+for what it reports and what to do about a book that failed.
 
 ## Moving the whole installation
 
