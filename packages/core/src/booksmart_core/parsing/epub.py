@@ -49,6 +49,9 @@ and each is carried by real books rather than invented:
 - `pre` covers most of the pinned books and about 80% of all code blocks.
 - Two books contain **no `<pre>` element at all** and would come out fenceless
   without a rule for the carrier their publisher used instead.
+- One conversion generates every class name, so its listings are ordinary `<p>`
+  elements with nothing to key on but their text. That text carries the
+  indentation, as spaces after each `<br/>`, and it is what the last rule reads.
 
 Inline versus block is decided by **ancestry, never tag name**: 30,591 of one
 book's 33,879 `<code>` elements are syntax-highlighting token spans inside
@@ -61,7 +64,9 @@ carries its 464 code lines as flush-left `<p>` elements whose indentation exists
 only in CSS, across 28 generated classes with two competing properties, seven of
 them negative. Reading those directly gets the lines right and the indentation
 entirely wrong, which is worse than not fencing: a fence asserts its body is
-verbatim, and nothing downstream can discover that the assertion is false.
+verbatim, and nothing downstream can discover that the assertion is false. The
+difference from the conversion above is only where the indentation lives, and that
+is the whole of what decides between a fence and a decline.
 """
 
 import posixpath
@@ -226,6 +231,14 @@ class _Reader(HTMLParser):
 
 # --- the code rules --------------------------------------------------------
 
+# The one rule named twice: in `CODE_RULES`, and where a book this rule alone
+# fired in still has to say what it left unfenced.
+INDENTED_BR = "p:indented-br"
+
+# A line that opens with indentation. Two spaces at least, because one space after
+# a `<br/>` is how ordinary prose gets typed, and a level nobody indents code by.
+_TEXT_INDENT = re.compile(r"(?: {2}|\t)\s*\S")
+
 Predicate = Callable[[Element], bool]
 
 
@@ -290,6 +303,41 @@ def _tag_class_parent_not(tag: str, name: str, parent_not: str) -> Predicate:
     return matches
 
 
+def _indented_br_lines(element: Element) -> bool:
+    """A `<p>` of `<br/>`-separated code whose indentation is in its own text.
+
+    Evidence rather than a class name, because a conversion that generates its
+    class names leaves none to key on. **Where the indentation lives is the
+    discriminator.** Spaces in the text are the book's, and a fence can promise
+    them. Indentation in a stylesheet is invisible here, so a listing that shows
+    none is left as prose: it may be flush-left code, and it may be nested code
+    whose nesting this route cannot see.
+
+    Three things look like that evidence and are not:
+
+    - A newline in the source. It is how the file was wrapped, so the spaces after
+      it are the serialiser's layout and not the book's.
+    - A block inside the paragraph. The tolerant reader nests everything after an
+      unclosed `<p>` inside it, and one listing would fence the rest of a chapter.
+    - Indented lines that are not code, verse above all. Some line has to be
+      code-shaped by more than a closing semicolon, which English uses too.
+    """
+    if element.tag != "p":
+        return False
+    breaks = 0
+    for descendant in element.descendants():
+        if descendant.tag == "br":
+            breaks += 1
+        elif descendant.tag in BLOCK_TAGS:
+            return False
+    lines = element.text().split("\n")
+    if len(lines) != breaks + 1:
+        return False
+    return any(_TEXT_INDENT.match(line) for line in lines[1:]) and any(
+        looks_like_code(line.rstrip("; ")) for line in lines
+    )
+
+
 # Ordered: the first match wins. `pre` is first because it is the only rule that
 # is not publisher-specific, and every book that has one uses it for everything.
 #
@@ -298,6 +346,9 @@ def _tag_class_parent_not(tag: str, name: str, parent_not: str) -> Predicate:
 # EPUBs: publishers with no `<pre>` in their toolchain put listings in `<p>`,
 # `<tt>` or a table, and there is no generic markup left to key on once CSS is
 # out of reach.
+#
+# The last one reads evidence instead of a name, so it comes after every rule that
+# has a name to go by.
 CODE_RULES: tuple[CodeRule, ...] = (
     CodeRule(name="pre", matches=_pre_element),
     CodeRule(name="p.programlisting", matches=_p_class_prefix("programlisting")),
@@ -312,6 +363,7 @@ CODE_RULES: tuple[CodeRule, ...] = (
         name="tt.calibre41",
         matches=_tag_class_parent_not("tt", "calibre41", "p"),
     ),
+    CodeRule(name=INDENTED_BR, matches=_indented_br_lines),
 )
 
 # Where a publisher declares the language of a listing. 880 free fence info
@@ -441,6 +493,13 @@ def _blocks_of(
         if text.strip():
             blocks.append(Block(kind="paragraph", text=_tidy(text)))
 
+    def open_before(element: Element) -> None:
+        """The heading declared to go in front of this element, if one is."""
+        point = before.get(id(element))
+        if point is not None:
+            flush()
+            blocks.append(Block(kind="heading", text=point.title, level=point.level))
+
     def walk(element: Element) -> None:
         for child in element.children:
             if isinstance(child, str):
@@ -454,6 +513,10 @@ def _blocks_of(
             rule = next((candidate for candidate in rules if candidate.matches(child)), None)
             if rule is not None:
                 flush()
+                # In front of the fence and never inside it (ADR 0003). Dropping
+                # them instead would lose a chapter to the listing that opens it.
+                for part in (child, *child.descendants()):
+                    open_before(part)
                 body = _code_body(child, rule)
                 if body.strip():
                     fired[rule.name] = fired.get(rule.name, 0) + 1
@@ -479,16 +542,7 @@ def _blocks_of(
                     )
                 )
                 continue
-            declared_before = before.get(id(child))
-            if declared_before is not None:
-                flush()
-                blocks.append(
-                    Block(
-                        kind="heading",
-                        text=declared_before.title,
-                        level=declared_before.level,
-                    )
-                )
+            open_before(child)
             level = HEADINGS.get(child.tag)
             if level is not None:
                 flush()
@@ -961,18 +1015,36 @@ class EpubExtractor:
 
     @staticmethod
     def _code_decline(blocks: Sequence[Block], fired: Mapping[str, int]) -> tuple[str, ...]:
-        """Say so when no rule matched anywhere in the book.
+        """Say so when the book's listings were not all seen.
+
+        Usually that is no rule matching anywhere. A rule keyed on a publisher's
+        markup sees every listing that publisher set, so one firing answers for the
+        book. The indented-text rule does not: it reads one listing at a time and
+        leaves the ones that show no indentation, so a book only it fired in still
+        declines the rest.
 
         The count of code-shaped prose lines is what makes this worth reading. On
         its own "no fences" is ambiguous between a book with no code in it and a
         book whose code is carried by markup nothing here can see; the count
         separates the two without any per-book knowledge.
         """
-        if fired:
+        if fired.keys() - {INDENTED_BR}:
             return ()
         code_shaped = sum(
-            1 for block in blocks for line in block.text.split("\n") if looks_like_code(line)
+            1
+            for block in blocks
+            if block.kind != "code"
+            for line in block.text.split("\n")
+            if looks_like_code(line)
         )
+        if fired:
+            if not code_shaped:
+                return ()
+            return (
+                f"only listings indented in their own text were fenced; {code_shaped} prose "
+                f"line(s) are code-shaped without that evidence, so fencing them would be a "
+                f"guess",
+            )
         return (
             f"no code rule matched any spine document; {code_shaped} prose line(s) are "
             f"code-shaped, so any fence here would be a guess",

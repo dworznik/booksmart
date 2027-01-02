@@ -765,6 +765,115 @@ class TestTheCodeRules:
         assert "````\nrun ```sh``` then stop\n````" in markdown
 
 
+class TestAListingIndentedInItsOwnText:
+    """A conversion that flattens every class to a generated one leaves a listing
+    as an ordinary `<p>` with `<br/>` between its lines. No class names the
+    carrier, so what is read is where the indentation lives: in the text it is the
+    book's own, and in a stylesheet it is nothing this route can see."""
+
+    LISTING = (
+        '<p class="calibre1"><span class="calibre28">   static String join(<br/>'
+        "     int left,<br/>     int right<br/>   ) {<br/>"
+        "     return left + SEPARATOR + right;<br/>   }</span></p>"
+    )
+
+    def test_it_is_fenced_with_its_indentation(self, tmp_path: Path) -> None:
+        path = build_epub(tmp_path / "b.epub", {"a.xhtml": f"<h2>One</h2>{self.LISTING}"})
+
+        markdown, report = extract(path)
+
+        assert fence_bodies(markdown) == [
+            "   static String join(\n     int left,\n     int right\n   ) {\n"
+            "     return left + SEPARATOR + right;\n   }"
+        ]
+        assert report.rule_counts == {"p:indented-br": 1}  # type: ignore[attr-defined]
+        assert report.declines == ()  # type: ignore[attr-defined]
+
+    @pytest.mark.parametrize(
+        "markup",
+        [
+            pytest.param(
+                '<p class="c1">void f() {<br/><span class="c2">g();</span><br/>}</p>',
+                id="indented by a stylesheet only",
+            ),
+            pytest.param("<p>void f() {<br/> g();<br/> }</p>", id="one space is punctuation"),
+            pytest.param("<p>void f() {<br/>\n      g();<br/>\n      }</p>", id="source layout"),
+            pytest.param("<p>   return left + f(right);</p>", id="no line break"),
+            pytest.param(
+                "<p>The tide went out;<br/>   the gulls came in;<br/>and no one spoke.</p>",
+                id="verse",
+            ),
+        ],
+    )
+    def test_without_indented_code_in_the_text_it_still_declines(
+        self, tmp_path: Path, markup: str
+    ) -> None:
+        path = build_epub(tmp_path / "b.epub", {"a.xhtml": f"<h2>One</h2>{markup}"})
+
+        markdown, report = extract(path)
+
+        assert "```" not in markdown
+        assert report.rule_counts == {}  # type: ignore[attr-defined]
+        assert "no code rule matched" in report.declines[0]  # type: ignore[attr-defined]
+
+    def test_a_paragraph_left_open_does_not_fence_the_rest_of_the_chapter(
+        self, tmp_path: Path
+    ) -> None:
+        """The tolerant reader nests what follows an unclosed `<p>` inside it, so
+        the outer paragraph's text holds the listing and every paragraph after."""
+        path = build_epub(
+            tmp_path / "b.epub",
+            {"a.xhtml": f"<h2>One</h2><p>Left open.{self.LISTING}<p>Prose after.</p>"},
+        )
+
+        markdown, _ = extract(path)
+
+        assert len(fence_bodies(markdown)) == 1
+        assert "Left open." not in fence_bodies(markdown)[0]
+        assert "Prose after." not in fence_bodies(markdown)[0]
+
+    def test_a_listing_it_cannot_read_beside_one_it_can_is_still_declined(
+        self, tmp_path: Path
+    ) -> None:
+        """This rule reads one listing at a time, where a publisher's class names
+        them all. One fence is no evidence that the rest were seen."""
+        path = build_epub(
+            tmp_path / "b.epub",
+            {
+                "a.xhtml": f"<h2>One</h2>{self.LISTING}"
+                '<p class="calibre1">open(path);<br/>close(path);</p>'
+            },
+        )
+
+        markdown, report = extract(path)
+
+        assert len(fence_bodies(markdown)) == 1
+        (decline,) = report.declines  # type: ignore[attr-defined]
+        assert "2 prose line(s) are code-shaped" in decline
+
+    @pytest.mark.parametrize(
+        "listing",
+        [
+            pytest.param('<p id="c2">f(x) {<br/>     y;<br/>   }</p>', id="on the paragraph"),
+            pytest.param('<p><a id="c2"></a>f(x) {<br/>     y;<br/>   }</p>', id="inside it"),
+        ],
+    )
+    def test_a_chapter_declared_at_a_listing_keeps_its_heading(
+        self, tmp_path: Path, listing: str
+    ) -> None:
+        """The heading goes in front of the fence, never into it and never away."""
+        path = build_epub(
+            tmp_path / "b.epub",
+            {"a.xhtml": f'<p id="c1">Opening</p><p>Prose.</p>{listing}'},
+            ncx=[("Opening", "a.xhtml#c1", []), ("Worked Example", "a.xhtml#c2", [])],
+        )
+
+        markdown, _ = extract(path)
+
+        assert heading_lines(markdown) == ["# Opening", "# Worked Example"]
+        assert "# Worked Example\n\n```\nf(x) {\n     y;\n   }\n```" in markdown
+
+
 class TestNoChapterBoundaryFallsInsideAFence:
     def test_a_hash_comment_in_a_listing_is_not_a_heading(self, tmp_path: Path) -> None:
         """The whole of ADR 0003 in one assertion. Unfenced, these two comments
