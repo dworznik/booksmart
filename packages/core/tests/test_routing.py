@@ -125,10 +125,10 @@ class TestWhatParserUsedHolds:
     def test_the_route_vocabulary_outlives_the_stamp_that_introduced_it(self) -> None:
         """A row's `parser_used` is only readable beside its version stamp. Rows
         written under "1" say `pymupdf`, and that is still a true statement about
-        what produced them — which is why there is no migration. "3" keeps "2"'s
-        vocabulary and changes what a heading is, so the stamp moves and the route
-        names do not."""
-        assert EXTRACTION_VERSION == "3"
+        what produced them — which is why there is no migration. "3" and "4" keep
+        "2"'s vocabulary and change what a heading and a listing are, so the stamp
+        moves and the route names do not."""
+        assert EXTRACTION_VERSION == "4"
 
 
 class TestParseLogs:
