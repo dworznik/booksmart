@@ -14,6 +14,7 @@ import pytest
 from booksmart_core.config import Settings
 from booksmart_core.fakes import FakeEmbeddingProvider, FakeLLMProvider
 from booksmart_core.llm import (
+    _GEMINI_LLM_LIMITS,
     AnthropicProvider,
     GeminiEmbeddingProvider,
     GeminiProvider,
@@ -320,6 +321,47 @@ class TestReasoningEffortValidation:
 
         assert isinstance(provider, AnthropicProvider)
         assert caplog.records == []
+
+
+class TestLowestEffort:
+    def test_every_gemini_row_lists_its_efforts_lowest_first(self) -> None:
+        # The order carries meaning: the first entry is what an unset effort
+        # becomes and what a refused "none" is pointed at. The scale is the
+        # compatible endpoint's own, least thinking first.
+        scale = ("none", "minimal", "low", "medium", "high")
+
+        for model, limits in _GEMINI_LLM_LIMITS.items():
+            efforts = limits.valid_reasoning_efforts
+            assert efforts is not None, model
+            assert list(efforts) == sorted(efforts, key=scale.index), model
+
+    def test_a_refused_none_names_the_lowest_effort_the_model_accepts(self) -> None:
+        with pytest.raises(ProviderConfigError) as excinfo:
+            GeminiProvider(
+                model="gemini-3.1-pro-preview", api_key="test", reasoning_effort="none"
+            )
+
+        assert "the lowest it accepts is 'low'" in str(excinfo.value)
+
+    def test_another_refused_effort_is_not_pointed_at_the_lowest(self) -> None:
+        # Someone who asked for more thinking than the model has is not helped
+        # by being told how little it can do.
+        with pytest.raises(ProviderConfigError) as excinfo:
+            GeminiProvider(
+                model="gemini-3.1-pro-preview", api_key="test", reasoning_effort="xhigh"
+            )
+
+        assert "lowest" not in str(excinfo.value)
+
+    def test_openai_refuses_none_as_it_always_has(self) -> None:
+        # Only the Gemini rows promise an order, so only Gemini names a lowest.
+        with pytest.raises(ProviderConfigError) as excinfo:
+            OpenAIProvider(model="gpt-5-mini", api_key="test", reasoning_effort="none")
+
+        assert str(excinfo.value) == (
+            "reasoning_effort 'none' is not valid for gpt-5-mini; "
+            "valid: minimal, low, medium, high"
+        )
 
 
 class TestEmbeddingLimitResolution:
