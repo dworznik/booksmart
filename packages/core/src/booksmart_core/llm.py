@@ -16,10 +16,11 @@ this module — an env-overridable Limit would just be a Preference with a
 scarier name.
 """
 
+import copy
 import logging
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from typing import ClassVar, Protocol, TypeVar
+from typing import TYPE_CHECKING, ClassVar, Protocol, Self, TypeVar
 
 import anthropic
 import openai
@@ -36,6 +37,10 @@ from booksmart_core.errors import (
     ProviderConfigError,
     ProviderResponseError,
 )
+
+if TYPE_CHECKING:
+    # For annotations only: the stages module imports this one.
+    from booksmart_core.stages import Stage
 
 logger = logging.getLogger(__name__)
 
@@ -257,8 +262,19 @@ def resolve_limits(
 
 
 def _validate_reasoning_effort(
-    vendor: str, model: str, effort: str | None, valid: tuple[str, ...] | None
+    vendor: str,
+    model: str,
+    effort: str | None,
+    valid: tuple[str, ...] | None,
+    *,
+    lowest_first: bool = False,
 ) -> None:
+    """Refuse an effort the model's Limit does not list, before any call.
+
+    ``lowest_first`` says the vendor's rows promise that order, which lets a
+    refused "none" be answered with the least thinking the model can do. The
+    effort is still refused, never moved there: what to spend is the
+    deployment's choice."""
     if effort is None:
         return
     if valid is None:
@@ -271,9 +287,10 @@ def _validate_reasoning_effort(
         )
         return
     if effort not in valid:
-        raise ProviderConfigError(
-            f"reasoning_effort {effort!r} is not valid for {model}; valid: {', '.join(valid)}"
-        )
+        message = f"reasoning_effort {effort!r} is not valid for {model}; valid: {', '.join(valid)}"
+        if lowest_first and effort == "none":
+            message += f" (the lowest it accepts is {valid[0]!r})"
+        raise ProviderConfigError(message)
 
 
 def strip_fences(text: str) -> str:
@@ -356,6 +373,9 @@ class OpenAIProvider:
     _vendor: ClassVar[str] = "openai"
     _llm_limits: ClassVar[dict[str, LLMLimits]] = _OPENAI_LLM_LIMITS
     _llm_default_limits: ClassVar[LLMLimits] = _OPENAI_LLM_DEFAULT
+    # Whether every row of the table lists its efforts lowest first, so that
+    # the first one can be named or sent as the least the model accepts.
+    _efforts_lowest_first: ClassVar[bool] = False
 
     def __init__(
         self,
@@ -370,7 +390,11 @@ class OpenAIProvider:
         self.max_output_tokens = limits.max_output_tokens
         self.valid_reasoning_efforts = limits.valid_reasoning_efforts
         _validate_reasoning_effort(
-            self._vendor, model, reasoning_effort, limits.valid_reasoning_efforts
+            self._vendor,
+            model,
+            reasoning_effort,
+            limits.valid_reasoning_efforts,
+            lowest_first=self._efforts_lowest_first,
         )
         self.reasoning_effort = reasoning_effort
         self._client = client or openai.OpenAI(
@@ -430,10 +454,17 @@ class OpenAIProvider:
         return details.reasoning_tokens if details else None
 
 
+# The Stages that get the lowest effort when none is set. Extraction is left
+# out on purpose: thinking is what finds the second tier of a chapter's
+# knowledge objects, so there the vendor's default stays.
+_GEMINI_LOWEST_EFFORT_STAGES: frozenset["Stage"] = frozenset({"profile", "summaries"})
+
+
 class GeminiProvider(OpenAIProvider):
     _vendor: ClassVar[str] = "gemini"
     _llm_limits: ClassVar[dict[str, LLMLimits]] = _GEMINI_LLM_LIMITS
     _llm_default_limits: ClassVar[LLMLimits] = _GEMINI_LLM_DEFAULT
+    _efforts_lowest_first: ClassVar[bool] = True
 
     def __init__(
         self,
@@ -449,6 +480,30 @@ class GeminiProvider(OpenAIProvider):
             client=client,
             reasoning_effort=reasoning_effort,
         )
+
+    def for_stage(self, stage: "Stage") -> Self:
+        """This Provider as ``stage`` should call it.
+
+        With no effort set, the profile and summary Stages get the lowest effort
+        the model accepts, which its Limit lists first. What comes back then is
+        a copy whose ``reasoning_effort`` is the effort it sends; this one keeps
+        the Preference as it was given. A model with no known efforts is sent
+        nothing, whatever the Stage."""
+        if (
+            self.reasoning_effort is not None
+            or stage not in _GEMINI_LOWEST_EFFORT_STAGES
+            or not self.valid_reasoning_efforts
+        ):
+            return self
+        filled = copy.copy(self)
+        filled.reasoning_effort = self.valid_reasoning_efforts[0]
+        logger.info(
+            "no reasoning effort set: sending %r to %s for the %s stage, the lowest it accepts",
+            filled.reasoning_effort,
+            self.model,
+            stage,
+        )
+        return filled
 
     def _billed_output_tokens(self, usage: CompletionUsage) -> int | None:
         """The answer plus the thinking, because Google bills both as output.

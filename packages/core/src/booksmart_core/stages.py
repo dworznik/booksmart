@@ -219,6 +219,18 @@ def _book_chapters(session: Session, book: Book) -> list[Chapter]:
     )
 
 
+def _for_stage(llm: LLMProvider, stage: Stage) -> LLMProvider:
+    """``llm`` as this Stage should call it.
+
+    A Provider whose requests depend on the Stage says so by having a
+    ``for_stage``, and the Stage names itself there because only a Stage knows
+    which one is calling. It is looked for, never declared on the Protocol: a
+    Provider with ``complete`` alone is a whole Provider and is called as it is.
+    """
+    for_stage: Callable[[Stage], LLMProvider] | None = getattr(llm, "for_stage", None)
+    return llm if for_stage is None else for_stage(stage)
+
+
 ParsedT = TypeVar("ParsedT")
 
 
@@ -372,6 +384,7 @@ def run_structure(session: Session, book_id: uuid.UUID, *, storage: BookStorage)
 def run_profile(session: Session, book_id: uuid.UUID, *, llm: LLMProvider) -> StageReport:
     """Append a new versioned profile from metadata, hints, and structure."""
     builder = _ReportBuilder("profile")
+    llm = _for_stage(llm, "profile")
     book = _load_book(session, book_id)
     builder.log("profile: generating book profile")
     prompt = build_profile_prompt(book, _book_chapters(session, book))
@@ -449,6 +462,7 @@ def run_extraction(
     object: it is stored under that id and creation time, with everything else
     new (ADR 0007). Every other object gets an id of its own."""
     builder = _ReportBuilder("extraction")
+    llm = _for_stage(llm, "extraction")
     book = _load_book(session, book_id)
     markdown = _read_parsed_markdown(book, storage)
     builder.log("extraction: extracting knowledge objects")
@@ -560,6 +574,7 @@ def run_summaries(
 ) -> StageReport:
     """One LLM call per chapter fills chapter/section summaries."""
     builder = _ReportBuilder("summaries")
+    llm = _for_stage(llm, "summaries")
     book = _load_book(session, book_id)
     markdown = _read_parsed_markdown(book, storage)
     builder.log("summaries: summarizing chapters and sections")
