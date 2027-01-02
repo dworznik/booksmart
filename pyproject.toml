@@ -38,7 +38,9 @@ docs = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["packages/core/tests", "packages/cli/tests"]
+testpaths = ["packages/core/tests", "packages/cli/tests", "scripts/tests"]
+# `scripts/` holds maintainers' tools, not a package, so its tests need the path.
+pythonpath = ["scripts", "scripts/tests"]
 # The core suite is a `tests` package (relative imports); the CLI suite is a
 # plain directory. importlib mode lets both coexist without an import-path clash.
 addopts = "--import-mode=importlib"
@@ -46,4 +48,6 @@ addopts = "--import-mode=importlib"
 [tool.mypy]
 strict = true
 packages = ["booksmart_core", "booksmart_cli"]
+modules = ["limits_drift"]
+mypy_path = "scripts"
 
