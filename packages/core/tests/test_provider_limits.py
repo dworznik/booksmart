@@ -330,9 +330,9 @@ class TestReasoningEffortValidation:
 class TestLowestEffort:
     def test_every_gemini_row_lists_its_efforts_lowest_first(self) -> None:
         # The order carries meaning: the first entry is what an unset effort
-        # becomes and what a refused "none" is pointed at. The scale is the
-        # compatible endpoint's own, least thinking first.
-        scale = ("none", "minimal", "low", "medium", "high")
+        # becomes and what a refused "none" is pointed at. The scale is every
+        # effort the compatible endpoint defines, least thinking first.
+        scale = ("none", "minimal", "low", "medium", "high", "xhigh")
 
         for model, limits in _GEMINI_LLM_LIMITS.items():
             efforts = limits.valid_reasoning_efforts
