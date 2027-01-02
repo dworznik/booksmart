@@ -133,7 +133,7 @@ silently ignored.
 | --- | --- | --- |
 | `llm_provider` | `anthropic` | The Provider for language-model calls: `anthropic`, `openai`, `gemini`, or `fake`. |
 | `llm_model` | the Provider's default | Which model that Provider uses. |
-| `llm_reasoning_effort` | unset | How much the model reasons before answering (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`), for the `openai` and `gemini` Providers. Which values a model accepts is fixed by the model. |
+| `llm_reasoning_effort` | unset | How much the model reasons before answering (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`), for the `openai` and `gemini` Providers. Which values a model accepts is fixed by the model. See [Reasoning effort](#reasoning-effort). |
 | `embedding_provider` | `openai` | The Provider for embeddings: `openai`, `gemini`, or `fake`. Anthropic has no embeddings API. |
 | `embedding_model` | the Provider's default | Which embedding model that Provider uses. |
 | `sparse_provider` | `fastembed` | Keyword (BM25) vectors, computed locally — no key needed. `fake` for tests. |
@@ -150,6 +150,65 @@ silently ignored.
 The `fake` Providers return deterministic canned output with no key, no network
 and no cost. They are for trying the pipeline's mechanics and for tests — their
 knowledge and search results are placeholders, not readings of your book.
+
+## Reasoning effort
+
+Left unset, `llm_reasoning_effort` means something different for each Provider:
+
+| Provider | Unset means |
+| --- | --- |
+| `openai` | The vendor's default, for every Stage. |
+| `gemini` | The lowest effort the model accepts for the `profile` and `summaries` Stages, and the vendor's default for `extraction`. For a model booksmart does not know, the vendor's default everywhere. |
+| `anthropic` | Nothing. This Provider ignores the field, set or not. |
+
+Once set, the effort applies to every Stage that calls the language model. A
+value the model refuses is a configuration error. `config set` does not check
+the effort against the model, so the error comes from the next ingest that uses
+the language model, before any Stage runs:
+
+```console
+$ booksmart ingest <book-id>
+Ingesting c146c43a-444d-49ae-949a-1eb865f0bc66 (scope: full)
+error: reasoning_effort 'xhigh' is not valid for gemini-3.6-flash; valid: none, minimal, low, medium, high
+```
+
+For a model booksmart does not know, it logs a warning and sends the value
+anyway, and the vendor may refuse it.
+
+**A low effort costs you knowledge.** On the texts measured, extraction at
+`none` found about a third of the knowledge objects that it found with the
+effort unset, for about a quarter of the price and a sixth of the wait. That was
+two texts on one model, `gemini-helium`, so expect other books and models to
+differ.
+
+### When a completion runs out of output budget
+
+Thinking and the answer share one output budget. If a model reaches the end of
+it before finishing its answer, the Stage fails with an error that names the
+model and the budget, and booksmart does not send the same call again. Do one of
+these, then ingest again:
+
+- **Lower the effort**: set `llm_reasoning_effort` to a lower value the model
+  accepts. This applies to every Stage, at the cost described above.
+- **Choose a model with a larger output Limit**: set `llm_model`.
+
+## Gemini embeddings
+
+The `gemini` Provider embeds with `gemini-embedding-001` unless you choose
+another model. `gemini-embedding-2` is also available:
+
+```console
+$ booksmart config set embedding_model gemini-embedding-2
+```
+
+If you have already ingested books, read
+[Changing the embedding model](#changing-the-embedding-model) first.
+
+Gemini reports no token counts for embeddings, so a Run's embedding spend on
+Gemini is not recorded. `booksmart runs show` prints `0` embedding tokens for
+such a Run, which does not mean that the embeddings were free.
+
+## Changing the embedding model
 
 !!! warning "Changing the embedding model means re-ingesting"
 

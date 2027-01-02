@@ -35,6 +35,9 @@ $ booksmart config set embedding_provider gemini
 $ booksmart config set gemini_api_key
 ```
 
+The default language model is `gemini-helium`. To choose another model or a
+reasoning effort, see [Configuration](configuration.md#reasoning-effort).
+
 ### No keys (fake Providers)
 
 Deterministic canned responses, with no API key and no cost. Every
@@ -127,30 +130,31 @@ error: Anthropic API key is not set (anthropic_api_key). Set it with: booksmart 
 
 ```console
 $ booksmart search <book-id> "a tea party that never ends" --limit 3
-┏━━━━━━┳━━━━━━━┳━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃ rank ┃ score ┃ type    ┃ title                            ┃ match                                ┃
-┡━━━━━━╇━━━━━━━╇━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
-│ 1    │ 1.000 │ chapter │ CHAPTER VII. A Mad Tea-Party     │ Alice joins the March Hare, the      │
-│      │       │         │                                  │ Hatter, and a sleepy Dormou…         │
-│ 2    │ 0.583 │ chapter │ CHAPTER XII. Alice’s Evidence    │ Called to testify at the trial, a    │
-│      │       │         │                                  │ giant Alice accidentally…            │
-│ 3    │ 0.333 │ chapter │ CHAPTER XI. Who Stole the Tarts? │ Alice attends the trial of the Knave │
-│      │       │         │                                  │ of Hearts, who is accu…              │
-└──────┴───────┴─────────┴──────────────────────────────────┴──────────────────────────────────────┘
+┏━━━━━━┳━━━━━━━┳━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ rank ┃ score ┃ type    ┃ title                           ┃ match                                 ┃
+┡━━━━━━╇━━━━━━━╇━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ 1    │ 1.000 │ chapter │ CHAPTER VII. A Mad Tea-Party    │ In this chapter, Alice joins the      │
+│      │       │         │                                 │ March Hare, the Hatter, an…           │
+│ 2    │ 0.500 │ chapter │ CHAPTER II. The Pool of Tears   │ After eating the cake, Alice grows    │
+│      │       │         │                                 │ over nine feet tall and…              │
+│ 3    │ 0.333 │ chapter │ CHAPTER I. Down the Rabbit-Hole │ Bored while sitting with her sister   │
+│      │       │         │                                 │ on a riverbank, Alice f…              │
+└──────┴───────┴─────────┴─────────────────────────────────┴───────────────────────────────────────┘
 meaning + keyword · score is a merged-rank score, comparable only within these results — read the
 rank
 ```
 
-That output came from the Gemini Providers. The exact rows depend on the models
-you chose, but the shape is the same: the chapters, sections and knowledge
-that best answer the question, best first.
+That output came from the Gemini Providers with their default models. The exact
+rows depend on the models you chose, but the shape is the same: the chapters,
+sections and knowledge that best answer the question, best first.
 
 Search matches two ways at once — by **meaning**, so a question finds a
 passage phrased nothing like it, and by **keyword**, so an exact term or a name
 still ranks — and merges the two rankings. Read the `rank` column. The `score`
 says how strongly the two kinds of matching agreed and only compares within one
-set of results, so a `0.583` can be a good hit. Pass `--dense-only` to match by
-meaning alone; the score then becomes a similarity between -1 and 1.
+set of results, so a `0.500` is not half as good an answer as a `1.000`. Pass
+`--dense-only` to match by meaning alone; the score then becomes a similarity
+between -1 and 1.
 
 Use `all` instead of a book id to search every book you have ingested:
 
