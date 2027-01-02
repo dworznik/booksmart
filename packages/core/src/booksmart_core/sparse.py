@@ -101,7 +101,7 @@ def model_of_recipe(recipe: str) -> str:
     """The model name in a recipe ``recipe_of`` built, which is the part of it
     that ``sparse_model`` takes. A consumer's own provider may write its recipe
     some other way; one with no parameters in brackets comes back whole."""
-    return recipe.partition("(")[0]
+    return recipe.rsplit("(", 1)[0]
 
 
 class FastEmbedBM25Provider:

@@ -121,6 +121,19 @@ def test_following_either_way_out_a_refusal_names_ends_it(
     assert result.exit_code == 0, result.stdout + result.stderr
 
 
+def test_the_way_back_names_a_model_whose_own_name_has_brackets(
+    invoke: Invoke, ingested: Callable[[str], str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The recipe puts its parameters in brackets too; only those come off.
+    monkeypatch.setenv("BOOKSMART_SPARSE_MODEL", "fake-sparse(small)")
+    book_id = ingested("First")
+    monkeypatch.setenv("BOOKSMART_SPARSE_MODEL", "fake-other-9")
+
+    refused = invoke("search", book_id, "deterministic summary")
+
+    assert "set `sparse_model` back to 'fake-sparse(small)'," in refused.stderr
+
+
 def test_the_question_shows_both_locks_and_the_book_count_before_dropping_anything(
     invoke: Invoke,
     ingested: Callable[[str], str],
