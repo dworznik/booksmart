@@ -1,0 +1,53 @@
+name: Limits drift
+
+# Compares the vendor Limits tables in booksmart_core.llm with the live API and
+# opens one issue when they disagree. Never on pull requests: it needs a key and
+# the network, which the test suite does not. Separate from publish.yml so that
+# on a core tag it informs without blocking the release.
+
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+  push:
+    tags:
+      - "core-v*"
+
+permissions:
+  contents: read
+  issues: write
+  actions: write  # to re-enable this workflow, below
+
+# A tag can land during the weekly run; two at once could open two issues.
+concurrency:
+  group: limits-drift
+
+jobs:
+  gemini:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Install the workspace
+        run: uv sync --frozen --no-default-groups
+
+      - name: Compare the Gemini tables with the live API
+        run: uv run --no-sync python scripts/limits_drift.py gemini --file-issue
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+
+      # GitHub disables a public repository's schedules after 60 days without
+      # activity. Enabling the workflow again is reported to restart that clock,
+      # though GitHub does not document it. Also after a failed check: that is
+      # when the next run matters most.
+      - name: Keep the schedule alive
+        if: ${{ !cancelled() }}
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/limits-drift.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
