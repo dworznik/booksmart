@@ -47,7 +47,9 @@ def recording_client(requests: list[dict[str, Any]]) -> Any:
         text = canned.complete(prompt, system=system).text
         return SimpleNamespace(
             model=request["model"],
-            choices=[SimpleNamespace(message=SimpleNamespace(content=text))],
+            choices=[
+                SimpleNamespace(finish_reason="stop", message=SimpleNamespace(content=text))
+            ],
             usage=None,
         )
 

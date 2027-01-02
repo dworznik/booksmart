@@ -110,7 +110,7 @@ class OutputBudgetError(ProviderResponseError):
         input_tokens: int | None = None,
         output_tokens: int | None = None,
         thinking_tokens: int | None = None,
-        takes_reasoning_effort: bool = False,
+        can_lower_effort: bool = False,
     ) -> None:
         thinking = (
             f", {thinking_tokens} of which went to thinking"
@@ -118,7 +118,7 @@ class OutputBudgetError(ProviderResponseError):
             else ""
         )
         ways_out = "use a model with a larger output Limit"
-        if takes_reasoning_effort:
+        if can_lower_effort:
             ways_out = f"set a lower llm_reasoning_effort, or {ways_out}"
         super().__init__(
             f"{model} ran out of output budget before it finished its answer "

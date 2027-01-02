@@ -431,7 +431,7 @@ class OpenAIProvider:
                 input_tokens=spent.prompt_tokens if spent else None,
                 output_tokens=self._billed_output_tokens(spent) if spent else None,
                 thinking_tokens=self._thinking_tokens(spent) if spent else None,
-                takes_reasoning_effort=True,
+                can_lower_effort=not self._calls_at_lowest_effort(),
             )
         if choice is None or choice.message.content is None:
             raise LLMError(f"{self.model} returned an empty completion")
@@ -447,6 +447,14 @@ class OpenAIProvider:
         """The output this completion is billed for. OpenAI's
         ``completion_tokens`` already includes what the model spent reasoning."""
         return usage.completion_tokens
+
+    def _calls_at_lowest_effort(self) -> bool:
+        """Whether the effort this provider sends is known to be the lowest its
+        model accepts, so that no lower one is left to set."""
+        valid = self.valid_reasoning_efforts
+        if not self._efforts_lowest_first or not valid:
+            return False
+        return self.reasoning_effort == valid[0]
 
     def _thinking_tokens(self, usage: CompletionUsage) -> int | None:
         """How much of the output went to thinking, where the vendor says."""

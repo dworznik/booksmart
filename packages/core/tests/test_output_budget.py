@@ -311,6 +311,20 @@ class TestTheMessageSaysWhatToDo:
         assert "llm_reasoning_effort" in message
         assert "larger output Limit" in message
 
+    def test_gemini_offers_no_lower_effort_when_the_call_was_at_the_lowest(self) -> None:
+        """A Stage with no effort set may already call at the lowest one the
+        model accepts, and then a lower effort is not a way out."""
+        provider = GeminiProvider(
+            model="gemini-helium",
+            client=chat_client(chat_completion(CUT_OFF, finish_reason="length")),
+        ).for_stage("summaries")
+        assert provider.reasoning_effort == "none"
+
+        message = str(ran_out(provider))
+
+        assert "llm_reasoning_effort" not in message
+        assert "larger output Limit" in message
+
     def test_openai_names_the_model_the_budget_and_both_ways_out(self) -> None:
         provider = OpenAIProvider(
             model="gpt-5.5",

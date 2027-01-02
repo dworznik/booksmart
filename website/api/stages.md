@@ -75,8 +75,9 @@ lets it through:
   knowledge objects it had.
 - **The message says what to do**: it names the model, the budget and, where
   the Provider reports it, how much of the budget went to thinking. The ways
-  out are a lower `llm_reasoning_effort`, for a Provider that takes one, or a
-  model with a larger output Limit.
+  out are a lower `llm_reasoning_effort`, for a Provider that takes one and a
+  call that was not already at the lowest, or a model with a larger output
+  Limit.
 
 The call was billed, so its tokens count. A Stage that raises returns no
 `StageReport`, so this error carries one: everything the Stage spent, the failed

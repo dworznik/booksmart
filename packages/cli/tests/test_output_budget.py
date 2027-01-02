@@ -27,7 +27,7 @@ class RunsOutOnSummaries(FakeLLMProvider):
                 input_tokens=1234,
                 output_tokens=32000,
                 thinking_tokens=32000,
-                takes_reasoning_effort=True,
+                can_lower_effort=True,
             )
         return super().complete(prompt, system=system)
 
